@@ -1,30 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Tableau de bord{% endblock %}
 {% block content %}
-<section class="sb-welcome">
-  <div class="sb-welcome-copy">
-    <h2 class="sb-welcome-title">Tableau de bord IoT</h2>
-    <p class="sb-welcome-subtitle">Bienvenue sur le tableau de bord IoT deSmartBuilding</p>
-  </div>
-  <svg class="sb-welcome-art" viewBox="0 0 420 220" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Illustration de tableaux de bord et de graphiques" role="img">
-    <rect x="20" y="24" width="380" height="168" rx="6" stroke="#9aa2ad"></rect>
-    <path d="M20 54h380" stroke="#9aa2ad"></path>
-    <circle cx="38" cy="39" r="3"></circle>
-    <circle cx="50" cy="39" r="3"></circle>
-    <circle cx="62" cy="39" r="3"></circle>
-    <rect x="36" y="72" width="78" height="48" rx="4"></rect>
-    <path d="M48 108l14-14 12 10 16-20"></path>
-    <rect x="128" y="72" width="78" height="48" rx="4"></rect>
-    <path d="M140 110V92 M154 110V84 M168 110V98 M182 110V88"></path>
-    <rect x="220" y="72" width="164" height="104" rx="4"></rect>
-    <path d="M236 156l26-30 26 18 28-42 30 26 26-34 28 20"></path>
-    <path d="M236 164h132" stroke="#9aa2ad"></path>
-    <path d="M36 142h170 M36 160h120" stroke="#9aa2ad"></path>
-    <circle cx="322" cy="42" r="4"></circle>
-    <path d="M344 42h24"></path>
-  </svg>
-</section>
-
 <div class="sb-page-heading sb-page-heading-split">
   <div class="sb-page-heading-copy">
     <p class="sb-eyebrow">Vue d'ensemble</p>
@@ -73,6 +49,63 @@
   <strong>Impossible de charger les statistiques.</strong>
   <span id="dashboard-error-message"></span>
   <button id="dashboard-retry" type="button" class="btn btn-sm btn-outline-danger mt-2">Réessayer</button>
+</div>
+
+<div class="row g-4 align-items-start mb-4">
+  <div class="col-lg-7">
+    <div class="card house-card h-100">
+      <div class="card-body">
+        <div class="house-head">
+          <div>
+            <div class="house-title">Maison connectée</div>
+            <div class="house-sub">Relevés par zone, occupation et consommation.</div>
+          </div>
+          <div class="house-live"><span class="house-live-dot"></span> Relevé en continu</div>
+        </div>
+        <div class="house-plan-wrap">
+          <svg class="house-plan" viewBox="0 0 600 360" role="img" aria-label="Plan de la maison avec température, occupation et énergie par pièce">
+            <rect x="8" y="8" width="584" height="344" rx="8" class="house-wall"></rect>
+            <path d="M300 8 V352 M8 196 H300 M300 180 H592" class="house-wall"></path>
+            <rect x="20" y="20" width="268" height="164" rx="4" class="house-room"></rect>
+            <rect x="312" y="20" width="268" height="148" rx="4" class="house-room alt"></rect>
+            <rect x="20" y="208" width="268" height="132" rx="4" class="house-room alt"></rect>
+            <rect x="312" y="192" width="268" height="148" rx="4" class="house-room"></rect>
+            <circle cx="270" cy="42" r="5" class="house-sensor"></circle>
+            <circle cx="562" cy="42" r="5" class="house-sensor amber"></circle>
+            <circle cx="270" cy="230" r="5" class="house-sensor"></circle>
+            <circle cx="562" cy="214" r="5" class="house-sensor teal"></circle>
+            <text x="38" y="46" class="house-label">SALON / Z1</text>
+            <text x="38" y="96" class="house-value" id="house-z1-temp">En attente</text>
+            <text x="38" y="126" class="house-value small" id="house-z1-occ">Occupation en attente</text>
+            <text x="330" y="46" class="house-label">CUISINE</text>
+            <text x="330" y="86" class="house-value" id="house-energy">En attente</text>
+            <text x="330" y="116" class="house-value small" id="house-updated">Dernier relevé en attente</text>
+            <text x="38" y="234" class="house-label">CHAMBRE / Z2</text>
+            <text x="38" y="276" class="house-value" id="house-z2-temp">En attente</text>
+            <text x="38" y="306" class="house-value small" id="house-z2-occ">Occupation en attente</text>
+            <text x="330" y="218" class="house-label">BUREAU / Z3</text>
+            <text x="330" y="264" class="house-value" id="house-z3-temp">En attente</text>
+            <text x="330" y="294" class="house-value small" id="house-z3-occ">Occupation en attente</text>
+          </svg>
+        </div>
+        <div class="house-legend">
+          <span>Température</span>
+          <span class="teal">Occupation</span>
+          <span class="amber">Énergie</span>
+          <span>Alertes actives : <strong id="house-alert-count">0</strong></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5 align-self-start" id="alert-feed">
+    <div class="card shadow-sm h-100">
+      <div class="card-header chart-card-header d-flex justify-content-between align-items-center gap-2"><span>Alertes critiques en direct</span><span id="alert-feed-status" class="small text-muted">Connexion…</span></div>
+      <div class="card-body">
+        <p class="chart-legend">Nouvelles alertes critiques reçues en continu avec repli automatique.</p>
+        <ul id="alert-feed-list" class="sb-alert-feed-list" aria-live="polite" aria-label="Flux d'alertes critiques"></ul>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="row g-3 row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-5 mb-4">

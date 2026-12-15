@@ -58,6 +58,25 @@
     return text || 'Sans libellé';
   };
 
+  const severityDescriptor = row => {
+    const source = row || {};
+    const raw = String(source.severity || '').toLowerCase();
+    if (raw === 'critical' || raw === 'critique') return { label: 'Critique', tone: 'critical' };
+    if (raw === 'warning' || raw === 'warn' || raw === 'avertissement') return { label: 'Avertissement', tone: 'warning' };
+    if (raw === 'info' || raw === 'information') return { label: 'Info', tone: 'info' };
+    const type = String(source.log_type || '').toLowerCase();
+    const derived = {
+      alertes: ['Alerte', 'warning'],
+      maintenance: ['Maintenance', 'info'],
+      energie: ['Énergie', 'success'],
+      occupation: ['Occupation', 'info'],
+      capteurs: ['Capteur', 'neutral'],
+      log: ['Journal', 'neutral']
+    };
+    if (derived[type]) return { label: derived[type][0], tone: derived[type][1] };
+    return { label: '-', tone: 'muted' };
+  };
+
   const formatAge = seconds => {
     if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return 'n/d';
     let remaining = Math.max(0, Math.floor(Number(seconds)));
@@ -235,11 +254,45 @@
     if (enabled) chartInstances[id] = new Chart(canvas, config);
   };
 
+  const chartThemeVar = (name, fallback) => {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value || fallback;
+  };
+  const hexToRgba = (hex, alpha) => {
+    const clean = String(hex).replace('#', '');
+    const full = clean.length === 3 ? clean.split('').map(char => char + char).join('') : clean;
+    const value = parseInt(full, 16);
+    if (Number.isNaN(value) || full.length !== 6) return hex;
+    return 'rgba(' + ((value >> 16) & 255) + ', ' + ((value >> 8) & 255) + ', ' + (value & 255) + ', ' + alpha + ')';
+  };
+  const chartTheme = {
+    accent: chartThemeVar('--sb-accent', '#2563eb'),
+    danger: chartThemeVar('--sb-danger', '#dc2626'),
+    success: chartThemeVar('--sb-green', '#059669'),
+    warning: chartThemeVar('--sb-warning', '#d97706'),
+    cyan: chartThemeVar('--sb-cyan', '#0891b2'),
+    violet: chartThemeVar('--sb-violet', '#7c3aed'),
+    muted: chartThemeVar('--sb-muted', '#6b7280'),
+    grid: 'rgba(17, 24, 39, 0.06)',
+    surface: chartThemeVar('--sb-surface', '#ffffff')
+  };
+
+  if (typeof Chart !== 'undefined' && Chart.defaults && Chart.defaults.elements) {
+    Chart.defaults.elements.line.tension = 0.35;
+    Chart.defaults.elements.line.borderWidth = 2;
+    Chart.defaults.elements.line.fill = false;
+    Chart.defaults.elements.point.radius = 0;
+    Chart.defaults.elements.point.hoverRadius = 4;
+    Chart.defaults.elements.bar.borderRadius = 4;
+    Chart.defaults.elements.bar.borderSkipped = false;
+    if (Chart.defaults.plugins) Chart.defaults.plugins.legend.display = false;
+  }
+
   if (typeof Chart !== 'undefined' && Chart.defaults && Chart.defaults.font) {
-    Chart.defaults.font.family = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-    Chart.defaults.font.size = 12;
-    Chart.defaults.color = '#69707a';
-    Chart.defaults.borderColor = '#e8ecf2';
+    Chart.defaults.font.family = chartThemeVar('--sb-font', "system-ui, -apple-system, 'Segoe UI', sans-serif");
+    Chart.defaults.font.size = 11;
+    Chart.defaults.color = chartTheme.muted;
+    Chart.defaults.borderColor = chartTheme.grid;
     if (Chart.defaults.plugins && Chart.defaults.plugins.legend) {
       Chart.defaults.plugins.legend.labels = Object.assign({}, Chart.defaults.plugins.legend.labels, { boxWidth: 12 });
     }
@@ -358,10 +411,10 @@
       }
 
       setText('dashboard-period-summary', 'Période affichée : ' + dashboardPeriodLabel + ' du ' + periodFrom + ' au ' + periodTo);
-      setText('label-temperature', 'Température moyenne · ' + dashboardPeriodLabel);
-      setText('label-alerts-text', 'Alertes critiques · ' + dashboardPeriodLabel);
-      setText('label-energy', 'Énergie (kWh) · ' + dashboardPeriodLabel);
-      setText('label-occupancy', 'Taux d’occupation · ' + dashboardPeriodLabel);
+      setText('label-temperature', 'Température moyenne');
+      setText('label-alerts-text', 'Alertes critiques');
+      setText('label-energy', 'Énergie (kWh)');
+      setText('label-occupancy', 'Taux d’occupation');
       setText('label-chart-temperature', 'Température moyenne par zone · ' + dashboardPeriodLabel);
       setText('label-chart-alerts-text', 'Alertes critiques · ' + dashboardPeriodLabel);
       setText('label-chart-energy', 'Consommation d’énergie (kWh) · ' + dashboardPeriodLabel);
@@ -381,6 +434,26 @@
       setText('kpi-occupancy-detail', 'Moyenne globale · ' + dashboardPeriodLabel);
       setText('kpi-maintenance-detail', 'Échéances futures');
       updateAlertState(alertCount);
+
+      const zoneTemps = {};
+      temperatures.forEach(row => {
+        const match = String((row && row.zone) || '').match(/Z\d/i);
+        if (match) zoneTemps[match[0].toLowerCase()] = numberOr(row && row.avg, null);
+      });
+      const zoneOccupancy = {};
+      occupancy.forEach(row => {
+        const match = String((row && row.room) || '').match(/Z\d/i);
+        if (match) zoneOccupancy[match[0].toLowerCase()] = numberOr(row && row.rate, null);
+      });
+      ['z1', 'z2', 'z3'].forEach(zone => {
+        const temp = zoneTemps[zone];
+        const rate = zoneOccupancy[zone];
+        setText('house-' + zone + '-temp', Number.isFinite(temp) ? formatNumber(temp, 1) + ' °C' : 'En attente');
+        setText('house-' + zone + '-occ', Number.isFinite(rate) ? 'Occupation ' + formatNumber(rate, 0) + ' %' : 'Occupation en attente');
+      });
+      setText('house-energy', energyHasData ? formatNumber(energyTotal, 0) + ' kWh' : 'En attente');
+      setText('house-updated', energyReading ? 'Relevé ' + formatDate(energyReading, '') : 'Relevé en attente');
+      setText('house-alert-count', alertCount === null ? '0' : formatInteger(alertCount));
 
       const badge = document.getElementById('cache-badge');
       if (badge) {
@@ -407,21 +480,26 @@
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { grid: { color: '#e8ecf2' }, ticks: { color: '#69707a' } },
-          y: { beginAtZero: true, grid: { color: '#e8ecf2' }, ticks: { color: '#69707a' } }
+          x: { grid: { color: chartTheme.grid }, ticks: { color: chartTheme.muted, maxTicksLimit: 7, maxRotation: 0, autoSkip: true } },
+          y: { beginAtZero: true, grid: { color: chartTheme.grid }, ticks: { color: chartTheme.muted } }
         }
       };
       const temperatureLabels = temperatures.map(row => cleanLabel(row && row.zone));
       const alertLabels = alerts.map(row => cleanLabel(String((row && row.hour) || (row && row.day) || '').replace('T', ' ').slice(5, 16)));
       const energyBuckets = asArray(energy.buckets).filter(row => String(row && row.unit).toLowerCase() === 'kwh');
-      const energyLabels = energyBuckets.map(row => cleanLabel(String((row && row.bucket) || (row && row.minute) || '').replace('T', ' ').slice(0, 16)));
+      let energyLabels = energyBuckets.map(row => cleanLabel(String((row && row.bucket) || (row && row.minute) || '').replace('T', ' ').slice(0, 16)));
       const occupancyLabels = occupancy.map(row => cleanLabel(row && row.room));
       const maintenanceLabels = maintenance.map(row => cleanLabel(row && row.equipment_id));
       const temperatureValues = temperatures.map(row => numberOr(row && row.avg, null));
       const alertValues = alerts.map(row => numberOr(row && row.count, null));
-      const energyValues = energyBuckets.map(row => numberOr(row && row.total, null));
+      let energyValues = energyBuckets.map(row => numberOr(row && row.total, null));
       const occupancyValues = occupancy.map(row => numberOr(row && row.rate, null));
       const maintenanceValues = maintenance.map(row => numberOr(row && row.wear_level, null));
+      if (!hasFinite(energyValues) && Number.isFinite(energyTotal)) {
+        const energyFallbackLabel = energyReading ? formatDate(energyReading) : dashboardPeriodLabel;
+        energyLabels = [cleanLabel(energyFallbackLabel)];
+        energyValues = [energyTotal];
+      }
       const chartRows = (labels, values, unit, formatter) => labels.map((label, index) => ({
         label: label,
         value: formatter ? formatter(values[index]) : formatValue(values[index], unit)
@@ -434,17 +512,17 @@
           datasets: [{
             label: 'Température (°C)',
             data: temperatureValues,
-            backgroundColor: '#0061f2',
+            backgroundColor: chartTheme.accent,
             borderRadius: 6
           }]
         },
         options: Object.assign({}, axisOptions, {
           scales: {
-            x: { grid: { color: '#e8ecf2' }, ticks: { color: '#69707a' } },
+            x: { grid: { color: chartTheme.grid }, ticks: { color: chartTheme.muted, maxTicksLimit: 7, maxRotation: 0, autoSkip: true } },
             y: {
               beginAtZero: true,
-              grid: { color: '#e8ecf2' },
-              ticks: { color: '#69707a' },
+              grid: { color: chartTheme.grid },
+              ticks: { color: chartTheme.muted },
               title: { display: true, text: '°C' }
             }
           }
@@ -458,12 +536,12 @@
           datasets: [{
             label: 'Alertes critiques · ' + dashboardPeriodLabel,
             data: alertValues,
-            borderColor: '#e81500',
-            backgroundColor: 'rgba(232, 21, 0, 0.10)',
-            pointBackgroundColor: '#e81500',
+            borderColor: chartTheme.danger,
+            backgroundColor: hexToRgba(chartTheme.danger, 0.1),
+            pointBackgroundColor: chartTheme.danger,
             pointRadius: 2,
             borderWidth: 2,
-            fill: true,
+            fill: false,
             tension: 0.4
           }]
         },
@@ -477,12 +555,12 @@
           datasets: [{
             label: 'Énergie (kWh) · ' + dashboardPeriodLabel,
             data: energyValues,
-            borderColor: '#00ac69',
-            backgroundColor: 'rgba(0, 172, 105, 0.10)',
-            pointBackgroundColor: '#00ac69',
+            borderColor: chartTheme.success,
+            backgroundColor: hexToRgba(chartTheme.success, 0.1),
+            pointBackgroundColor: chartTheme.success,
             pointRadius: 2,
             borderWidth: 2,
-            fill: true,
+            fill: false,
             tension: 0.4
           }]
         },
@@ -496,9 +574,9 @@
           datasets: [{
             label: 'Taux d’occupation (%)',
             data: occupancyValues,
-            backgroundColor: ['#0061f2', '#6900c7', '#00ac69', '#00cfd5', '#f4a100'],
+            backgroundColor: [chartTheme.accent, chartTheme.violet, chartTheme.success, chartTheme.cyan, chartTheme.warning],
             borderWidth: 1,
-            borderColor: '#ffffff'
+            borderColor: chartTheme.surface
           }]
         },
         options: {
@@ -519,7 +597,7 @@
           datasets: [{
             label: 'Usure (%)',
             data: maintenanceValues,
-            backgroundColor: '#f4a100',
+            backgroundColor: chartTheme.warning,
             borderRadius: 6
           }]
         },
@@ -545,10 +623,10 @@
             x: {
               beginAtZero: true,
               max: 100,
-              grid: { color: '#e8ecf2' },
-              ticks: { color: '#69707a' }
+              grid: { color: chartTheme.grid },
+              ticks: { color: chartTheme.muted }
             },
-            y: { grid: { display: false }, ticks: { color: '#69707a' } }
+            y: { grid: { display: false }, ticks: { color: chartTheme.muted } }
           }
         }
       }, hasFinite(maintenanceValues), 'chart-maintenance-data', maintenanceLabels.map((label, index) => {
@@ -849,6 +927,570 @@
     }
   }
 
+  const NOTIF_READ_KEY = 'sb-alerts-last-seen';
+
+  const readLastSeen = () => {
+    try {
+      const value = Number(window.localStorage.getItem(NOTIF_READ_KEY));
+      return Number.isFinite(value) && value > 0 ? value : 0;
+    } catch (error) {
+      return 0;
+    }
+  };
+
+  const saveLastSeen = value => {
+    try {
+      window.localStorage.setItem(NOTIF_READ_KEY, String(value));
+    } catch (error) {}
+  };
+
+  const alertTime = item => {
+    const parsed = Date.parse(String((item && item.timestamp) || ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  const notifState = { items: [], unread: 0, socket: null, pollTimer: null, reconnectTimer: null, primed: false, lastSeen: readLastSeen(), statuses: {}, detail: null };
+  const alertKey = item => String((item && item.index) || '') + ':' + String((item && item.id) || '');
+  const statusLabel = status => status === 'resolved' ? 'Résolu' : 'En cours';
+
+  function showToast(item) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const toast = document.createElement('div');
+    toast.className = 'sb-toast';
+    toast.setAttribute('role', 'status');
+    const head = document.createElement('div');
+    head.className = 'sb-toast-head';
+    const title = document.createElement('strong');
+    title.className = 'sb-toast-title';
+    title.textContent = 'Alerte critique';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'sb-toast-close';
+    close.setAttribute('aria-label', 'Fermer la notification');
+    close.textContent = '×';
+    head.appendChild(title);
+    head.appendChild(close);
+    const body = document.createElement('div');
+    body.className = 'sb-toast-body';
+    body.textContent = String(item.message || 'Alerte critique détectée');
+    const meta = document.createElement('div');
+    meta.className = 'sb-toast-meta';
+    meta.textContent = [cleanLabel(item.zone || item.entity_id || ''), formatDate(item.timestamp, '')].filter(Boolean).join(' · ');
+    toast.appendChild(head);
+    toast.appendChild(body);
+    toast.appendChild(meta);
+    toast.addEventListener('click', event => {
+      if (event.target === close) return;
+      openAlertDetail(item);
+    });
+    const remove = () => { if (toast.parentNode) toast.parentNode.removeChild(toast); };
+    close.addEventListener('click', event => { event.stopPropagation(); remove(); });
+    container.appendChild(toast);
+    while (container.children.length > 3) container.removeChild(container.firstChild);
+    window.setTimeout(remove, 6000);
+  }
+
+  function renderNotifications() {
+    const list = document.getElementById('notif-list');
+    const badge = document.getElementById('notif-badge');
+    if (badge) {
+      const hasUnread = notifState.unread > 0;
+      badge.textContent = hasUnread ? String(notifState.unread) : '';
+      badge.hidden = !hasUnread;
+      badge.classList.toggle('d-none', !hasUnread);
+      if (hasUnread) {
+        badge.setAttribute('aria-label', notifState.unread + ' notification(s) non lue(s)');
+      } else {
+        badge.removeAttribute('aria-label');
+      }
+    }
+    if (!list) return;
+    list.replaceChildren();
+    const items = notifState.items.slice(0, 8);
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'sb-notif-empty';
+      li.textContent = 'Aucune alerte critique récente.';
+      list.appendChild(li);
+      return;
+    }
+    items.forEach(item => {
+      const li = document.createElement('li');
+      li.className = 'sb-notif-item';
+      li.tabIndex = 0;
+      const top = document.createElement('div');
+      top.className = 'sb-notif-item-top';
+      const title = document.createElement('span');
+      title.className = 'sb-notif-title';
+      title.textContent = cleanLabel(item.zone || item.entity_id || 'Alerte');
+      const state = document.createElement('span');
+      state.className = 'sb-feed-status ' + (item.status === 'resolved' ? 'sb-status-resolved' : 'sb-status-open');
+      state.textContent = statusLabel(item.status);
+      const time = document.createElement('span');
+      time.className = 'sb-notif-time';
+      time.textContent = formatDate(item.timestamp, '');
+      top.appendChild(title);
+      top.appendChild(state);
+      top.appendChild(time);
+      const msg = document.createElement('div');
+      msg.className = 'sb-notif-msg';
+      msg.textContent = String(item.message || 'Alerte critique détectée');
+      li.appendChild(top);
+      li.appendChild(msg);
+      const open = () => openAlertDetail(item);
+      li.addEventListener('click', open);
+      li.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+      list.appendChild(li);
+    });
+  }
+
+  function pushNotifications(items, options) {
+    const opts = options || {};
+    const fresh = asArray(items).filter(Boolean);
+    if (!fresh.length) return;
+    const seen = new Set(notifState.items.map(i => String(i.id || '') + '|' + String(i.timestamp || '')));
+    const added = [];
+    fresh.forEach(item => {
+      const key = String(item.id || '') + '|' + String(item.timestamp || '');
+      if (seen.has(key)) return;
+      seen.add(key);
+      added.push(item);
+    });
+    if (!added.length) return;
+    added.sort((a, b) => alertTime(b) - alertTime(a));
+    const unreadAdded = added.filter(item => alertTime(item) > notifState.lastSeen);
+    notifState.items = added.concat(notifState.items).slice(0, 100);
+    notifState.unread += unreadAdded.length;
+    renderNotifications();
+    if (unreadAdded.length) setText('alert-status-global', notifState.unread + ' nouvelle(s) alerte(s) critique(s).');
+    renderAlertFeed();
+    if (opts.toast && notifState.primed) {
+      unreadAdded.slice(0, 3).forEach(showToast);
+    }
+  }
+
+  async function pollNotifications() {
+    try {
+      const data = await fetchJson('/api/v1/search?log_type=alertes&severity=critical&sort=recent&size=20&page=1');
+      const items = asArray(data.results).map(row => ({
+        id: row.alert_id || row._id,
+        index: row._index,
+        timestamp: row['@timestamp'],
+        severity: row.severity,
+        zone: row.zone,
+        entity_id: row.entity_id || row.sensor_id,
+        message: row.message || row.rule || 'Alerte critique',
+        rule: row.rule,
+        value: row.value,
+        threshold: row.threshold,
+        status: row.alert_status || 'open'
+      }));
+      pushNotifications(items, { toast: notifState.primed });
+      await loadAlertStatuses();
+      if (!notifState.primed) { notifState.primed = true; }
+      setText('notif-status', 'Mise à jour');
+      setText('alert-feed-status', 'Mise à jour automatique');
+    } catch (error) {
+      setText('notif-status', 'Hors ligne');
+      setText('alert-feed-status', 'Hors ligne');
+    }
+  }
+
+  function connectNotifications() {
+    const toggle = document.getElementById('notif-toggle');
+    if (!toggle) return;
+    if (!('WebSocket' in window)) {
+      setText('notif-status', 'Mode secours');
+      pollNotifications();
+      notifState.pollTimer = window.setInterval(() => pollNotifications(), 15000);
+      return;
+    }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = protocol + '//' + window.location.host + '/ws/alerts';
+    try {
+      const socket = new WebSocket(url);
+      notifState.socket = socket;
+      socket.addEventListener('open', () => {
+        setText('notif-status', 'En direct');
+        setText('alert-feed-status', 'En direct');
+        pollNotifications();
+      });
+      socket.addEventListener('message', event => {
+        let payload = null;
+        try { payload = JSON.parse(event.data); } catch (e) { payload = null; }
+        if (!payload) return;
+        if (payload.type === 'alerts') pushNotifications(payload.items, { toast: true });
+      });
+      socket.addEventListener('close', () => {
+        setText('notif-status', 'Reconnexion…');
+        setText('alert-feed-status', 'Reconnexion…');
+        if (notifState.reconnectTimer) window.clearTimeout(notifState.reconnectTimer);
+        notifState.reconnectTimer = window.setTimeout(connectNotifications, 5000);
+        if (!notifState.pollTimer) notifState.pollTimer = window.setInterval(() => pollNotifications(), 20000);
+      });
+      socket.addEventListener('error', () => {
+        try { socket.close(); } catch (e) {}
+      });
+    } catch (error) {
+      setText('notif-status', 'Mode secours');
+      if (!notifState.pollTimer) notifState.pollTimer = window.setInterval(() => pollNotifications(), 15000);
+    }
+  }
+
+  function markAllNotificationsRead() {
+    const newest = notifState.items.reduce((latest, item) => Math.max(latest, alertTime(item)), 0);
+    notifState.lastSeen = Math.max(Date.now(), newest);
+    saveLastSeen(notifState.lastSeen);
+    notifState.unread = 0;
+    renderNotifications();
+  }
+
+
+  async function loadAlertStatuses() {
+    try {
+      const data = await fetchJson('/api/v1/alerts?severity=critical&size=100&page=1');
+      const statuses = {};
+      asArray(data.results).forEach(row => {
+        statuses[alertKey({ index: row._index, id: row.alert_id || row._id })] = row.alert_status || 'open';
+      });
+      notifState.statuses = statuses;
+      notifState.items.forEach(item => {
+        const status = statuses[alertKey(item)];
+        if (status) item.status = status;
+      });
+      renderNotifications();
+      renderAlertFeed();
+    } catch (error) {
+      return;
+    }
+  }
+
+  function detailField(label, value) {
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value === null || value === undefined || value === '' ? 'Non renseigné' : String(value);
+    return [dt, dd];
+  }
+
+  function renderAlertDetail(item) {
+    const status = document.getElementById('alert-detail-status');
+    const severity = document.getElementById('alert-detail-severity');
+    const fields = document.getElementById('alert-detail-fields');
+    const json = document.getElementById('alert-detail-json');
+    const note = document.getElementById('alert-detail-note');
+    if (!status || !severity || !fields || !json) return;
+    const state = item.status === 'resolved' ? 'resolved' : 'open';
+    status.textContent = statusLabel(state);
+    status.className = 'sb-status-pill ' + (state === 'resolved' ? 'sb-status-resolved' : 'sb-status-open');
+    const descriptor = severityDescriptor(item);
+    severity.textContent = descriptor.label;
+    severity.className = 'sb-sev sb-sev-' + descriptor.tone;
+    if (descriptor.tone === 'critical') severity.classList.add('severity-critical');
+    const rows = [
+      detailField('Date', formatDate(item.timestamp, '')),
+      detailField('Zone', item.zone),
+      detailField('Entité', item.entity_id || item.sensor_id || item.meter_id || item.room_id),
+      detailField('Règle', item.rule),
+      detailField('Gravité', descriptor.label),
+      detailField('Valeur', item.value),
+      detailField('Seuil', item.threshold),
+      detailField('Message', item.message),
+      detailField('Identifiant', item.id),
+      detailField('Note', item.alert_note || ''),
+      detailField('Mis à jour', formatDate(item.updated_at, ''))
+    ];
+    fields.replaceChildren();
+    rows.forEach(pair => pair.forEach(node => fields.appendChild(node)));
+    json.textContent = JSON.stringify(item.raw || item, null, 2);
+    if (note) note.value = item.alert_note || '';
+  }
+
+  function openAlertDetail(item) {
+    const modal = document.getElementById('alert-detail-modal');
+    if (!modal || !item) return;
+    notifState.detail = item;
+    modal.classList.remove('d-none');
+    renderAlertDetail(item);
+    const note = document.getElementById('alert-detail-note');
+    if (note) note.value = item.alert_note || '';
+    if (item.index && item.id) {
+      fetchJson('/api/v1/alerts/detail?index=' + encodeURIComponent(item.index) + '&id=' + encodeURIComponent(item.id))
+        .then(data => {
+          const alert = data && data.alert;
+          if (!alert || notifState.detail !== item) return;
+          const merged = Object.assign({}, item, {
+            timestamp: alert['@timestamp'],
+            severity: alert.severity,
+            zone: alert.zone,
+            entity_id: alert.entity_id || alert.sensor_id || alert.meter_id || alert.room_id,
+            message: alert.message || alert.rule,
+            rule: alert.rule,
+            value: alert.value,
+            threshold: alert.threshold,
+            status: alert.alert_status || 'open',
+            alert_note: alert.alert_note,
+            updated_at: alert.alert_updated_at,
+            raw: alert
+          });
+          notifState.detail = merged;
+          renderAlertDetail(merged);
+        })
+        .catch(() => {});
+    }
+  }
+
+  function closeAlertDetail() {
+    const modal = document.getElementById('alert-detail-modal');
+    if (modal) modal.classList.add('d-none');
+    notifState.detail = null;
+  }
+
+  async function setDetailStatus(status) {
+    const item = notifState.detail;
+    if (!item || !item.index || !item.id) return;
+    const noteElement = document.getElementById('alert-detail-note');
+    const payload = {
+      index: item.index,
+      id: item.id,
+      alert_id: item.id,
+      status: status,
+      note: noteElement ? noteElement.value : ''
+    };
+    try {
+      const data = await fetchJson('/api/v1/alerts/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const state = ((data || {}).status || {}).status || status;
+      item.status = state;
+      item.alert_note = ((data || {}).status || {}).note || payload.note;
+      notifState.statuses[alertKey(item)] = state;
+      renderAlertDetail(item);
+      renderNotifications();
+      renderAlertFeed();
+      setText('alert-status-global', 'Alerte marquée ' + statusLabel(state) + '.');
+    } catch (error) {
+      setText('alert-status-global', 'Mise à jour du statut impossible: ' + error.message);
+    }
+  }
+
+  function initAlertDetail() {
+    const modal = document.getElementById('alert-detail-modal');
+    if (!modal) return;
+    modal.querySelectorAll('[data-alert-detail-close]').forEach(element => {
+      element.addEventListener('click', closeAlertDetail);
+    });
+    const resolve = document.getElementById('alert-detail-resolve');
+    const reopen = document.getElementById('alert-detail-reopen');
+    if (resolve) resolve.addEventListener('click', () => setDetailStatus('resolved'));
+    if (reopen) reopen.addEventListener('click', () => setDetailStatus('open'));
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !modal.classList.contains('d-none')) closeAlertDetail();
+    });
+  }
+
+  function alertRowPayload(row) {
+    return {
+      id: row.alert_id || row._id,
+      index: row._index,
+      timestamp: row['@timestamp'],
+      severity: row.severity,
+      zone: row.zone,
+      entity_id: row.entity_id || row.sensor_id || row.meter_id || row.room_id,
+      message: row.message || row.rule || 'Alerte critique',
+      rule: row.rule,
+      value: row.value,
+      threshold: row.threshold,
+      status: row.alert_status || 'open',
+      alert_note: row.alert_note || '',
+      raw: row
+    };
+  }
+
+  async function initAlertsPage() {
+    const list = document.getElementById('alerts-body');
+    if (!list) return;
+    const status = document.getElementById('alerts-status');
+    const zone = document.getElementById('alerts-zone');
+    const severity = document.getElementById('alerts-severity');
+    const dateFrom = document.getElementById('alerts-from');
+    const dateTo = document.getElementById('alerts-to');
+    const sort = document.getElementById('alerts-sort');
+    const reload = document.getElementById('alerts-reload');
+    const previous = document.getElementById('alerts-prev');
+    const next = document.getElementById('alerts-next');
+    let page = 1;
+    let size = 50;
+
+    const load = async () => {
+      const params = new URLSearchParams();
+      params.set('page', String(page));
+      params.set('size', String(size));
+      if (status && status.value) params.set('status', status.value);
+      if (zone && zone.value.trim()) params.set('zone', zone.value.trim());
+      if (severity && severity.value) params.set('severity', severity.value);
+      if (dateFrom && dateFrom.value) params.set('from', toIso(dateFrom.value));
+      if (dateTo && dateTo.value) params.set('to', toIso(dateTo.value));
+      if (sort && sort.value) params.set('sort', sort.value);
+      list.replaceChildren();
+      try {
+        const data = await fetchJson('/api/v1/alerts?' + params.toString());
+        const rows = asArray(data.results);
+        setText('alerts-total', String(data.total || 0));
+        setText('alerts-counts', (rows.length ? String(rows.length) : '0') + ' affichée(s)');
+        setText('alerts-page-label', 'Page ' + String(data.page || page));
+        if (!rows.length) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 7;
+          td.className = 'text-muted';
+          td.textContent = 'Aucune alerte pour ces critères.';
+          tr.appendChild(td);
+          list.appendChild(tr);
+        }
+        rows.forEach(row => {
+          const payload = alertRowPayload(row);
+          const tr = document.createElement('tr');
+          const dateCell = document.createElement('td');
+          dateCell.className = 'sb-cell-nowrap';
+          dateCell.textContent = formatDate(row['@timestamp'], '');
+          const statusCell = document.createElement('td');
+          const pill = document.createElement('span');
+          pill.className = 'sb-status-pill ' + (payload.status === 'resolved' ? 'sb-status-resolved' : 'sb-status-open');
+          pill.textContent = statusLabel(payload.status);
+          statusCell.appendChild(pill);
+          const zoneCell = document.createElement('td');
+          zoneCell.textContent = cleanLabel(row.zone || '');
+          const entityCell = document.createElement('td');
+          entityCell.textContent = cleanLabel(payload.entity_id || '');
+          const sevCell = document.createElement('td');
+          const descriptor = severityDescriptor(row);
+          sevCell.className = 'sb-cell-sev';
+          const sev = document.createElement('span');
+          sev.className = 'sb-sev sb-sev-' + descriptor.tone;
+          if (descriptor.tone === 'critical') sev.classList.add('severity-critical');
+          sev.textContent = descriptor.label;
+          sevCell.appendChild(sev);
+          const msgCell = document.createElement('td');
+          msgCell.className = 'sb-cell-summary';
+          msgCell.textContent = String(payload.message || '');
+          const actionCell = document.createElement('td');
+          actionCell.className = 'text-end';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn btn-sm btn-outline-primary';
+          button.textContent = 'Détail';
+          button.addEventListener('click', () => openAlertDetail(payload));
+          actionCell.appendChild(button);
+          [dateCell, statusCell, zoneCell, entityCell, sevCell, msgCell, actionCell].forEach(cell => tr.appendChild(cell));
+          list.appendChild(tr);
+        });
+        if (previous) previous.disabled = page <= 1;
+        if (next) next.disabled = rows.length < Number(data.size || size);
+      } catch (error) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 7;
+        td.className = 'text-danger';
+        td.textContent = error.message;
+        tr.appendChild(td);
+        list.appendChild(tr);
+      }
+    };
+
+    if (status) status.addEventListener('change', () => { page = 1; load(); });
+    if (zone) zone.addEventListener('change', () => { page = 1; load(); });
+    if (severity) severity.addEventListener('change', () => { page = 1; load(); });
+    if (sort) sort.addEventListener('change', () => { page = 1; load(); });
+    if (reload) reload.addEventListener('click', load);
+    if (previous) previous.addEventListener('click', () => { if (page > 1) { page -= 1; load(); } });
+    if (next) next.addEventListener('click', () => { page += 1; load(); });
+    load();
+  }
+
+  function initNotifications() {
+    const toggle = document.getElementById('notif-toggle');
+    const panel = document.getElementById('notif-panel');
+    const markRead = document.getElementById('notif-mark-read');
+    if (!toggle || !panel) return;
+    initAlertDetail();
+    renderNotifications();
+    renderAlertFeed();
+    toggle.addEventListener('click', () => {
+      const open = panel.classList.toggle('d-none');
+      toggle.setAttribute('aria-expanded', String(!open));
+      if (!open) {
+        markAllNotificationsRead();
+      }
+    });
+    document.addEventListener('click', event => {
+      if (panel.classList.contains('d-none')) return;
+      if (toggle.contains(event.target) || panel.contains(event.target)) return;
+      panel.classList.add('d-none');
+      toggle.setAttribute('aria-expanded', 'false');
+    });
+    if (markRead) {
+      markRead.addEventListener('click', () => {
+        markAllNotificationsRead();
+      });
+    }
+    pollNotifications();
+    connectNotifications();
+  }
+
+  function renderAlertFeed() {
+    const list = document.getElementById('alert-feed-list');
+    if (!list) return;
+    list.replaceChildren();
+    const items = notifState.items.slice(0, 50);
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'sb-notif-empty';
+      li.textContent = 'Aucune alerte critique reçue pour le moment.';
+      list.appendChild(li);
+      return;
+    }
+    items.forEach(item => {
+      const li = document.createElement('li');
+      li.className = 'sb-feed-item';
+      li.tabIndex = 0;
+      const top = document.createElement('div');
+      top.className = 'sb-feed-top';
+      const badge = document.createElement('span');
+      badge.className = 'sb-feed-sev';
+      badge.textContent = String(item.severity || 'critical');
+      const state = document.createElement('span');
+      state.className = 'sb-feed-status ' + (item.status === 'resolved' ? 'sb-status-resolved' : 'sb-status-open');
+      state.textContent = statusLabel(item.status);
+      const time = document.createElement('span');
+      time.className = 'sb-notif-time';
+      time.textContent = formatDate(item.timestamp, '');
+      top.appendChild(badge);
+      top.appendChild(state);
+      top.appendChild(time);
+      const msg = document.createElement('div');
+      msg.className = 'sb-notif-msg';
+      msg.textContent = String(item.message || 'Alerte critique');
+      const meta = document.createElement('div');
+      meta.className = 'sb-feed-meta';
+      meta.textContent = [item.zone, item.entity_id].filter(Boolean).join(' · ') || 'Source indisponible';
+      li.appendChild(top);
+      li.appendChild(msg);
+      li.appendChild(meta);
+      const open = () => openAlertDetail(item);
+      li.addEventListener('click', open);
+      li.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+      list.appendChild(li);
+    });
+  }
+
   async function initHistory() {
     const list = document.getElementById('history-list');
     if (!list) return;
@@ -1142,9 +1784,10 @@
       const totalPages = Math.max(1, Math.ceil(Number(data.total || 0) / size));
       setText('page-label', 'Page ' + current + ' sur ' + totalPages);
 
-      const appendCell = (tr, value) => {
+      const appendCell = (tr, value, className) => {
         const td = document.createElement('td');
-        td.textContent = value === null || value === undefined || value === '' ? 'n/d' : String(value);
+        td.textContent = value === null || value === undefined || value === '' ? '-' : String(value);
+        if (className) td.className = className;
         tr.appendChild(td);
         return td;
       };
@@ -1160,22 +1803,39 @@
         rows.forEach((hit, index) => {
           const row = hit || {};
           const tr = document.createElement('tr');
-          appendCell(tr, formatDate(row['@timestamp']));
-          appendCell(tr, row.log_type);
-          appendCell(tr, row.entity_id || row.sensor_id || row.meter_id || row.room_id);
-          appendCell(tr, row.zone);
-          appendCell(tr, row.message || row.rule || row.measure || row.equipment_type || row.predicted_failure || row.energy_type);
-          const severityCell = appendCell(tr, row.severity);
-          if (String(row.severity || '').toLowerCase() === 'critical') {
-            severityCell.classList.add('severity-critical');
+          appendCell(tr, formatDate(row['@timestamp']), 'sb-cell-mono sb-cell-nowrap');
+          appendCell(tr, row.log_type, 'sb-cell-type');
+          appendCell(tr, row.entity_id || row.sensor_id || row.meter_id || row.room_id, 'sb-cell-mono');
+          appendCell(tr, row.zone, 'sb-cell-nowrap');
+          appendCell(tr, row.message || row.rule || row.measure || row.equipment_type || row.predicted_failure || row.energy_type, 'sb-cell-summary');
+          const severityCell = document.createElement('td');
+          severityCell.className = 'sb-cell-sev';
+          const severity = severityDescriptor(row);
+          const pill = document.createElement('span');
+          pill.className = 'sb-sev sb-sev-' + severity.tone + (severity.tone === 'critical' ? ' severity-critical' : '');
+          if (severity.tone === 'critical') {
             const dot = document.createElement('span');
             dot.className = 'status-dot status-dot-inline';
             dot.setAttribute('aria-hidden', 'true');
-            severityCell.prepend(dot);
+            pill.appendChild(dot);
           }
+          const pillText = document.createElement('span');
+          pillText.textContent = severity.label;
+          pill.appendChild(pillText);
+          severityCell.appendChild(pill);
+          tr.appendChild(severityCell);
 
-          const actionCell = appendCell(tr, '');
-          actionCell.className = 'text-end';
+          const actionCell = document.createElement('td');
+          actionCell.className = 'text-end sb-cell-action';
+          if (String(row.log_type || '').toLowerCase() === 'alertes') {
+            const track = document.createElement('button');
+            track.type = 'button';
+            track.className = 'btn btn-sm btn-outline-danger me-1';
+            track.textContent = 'Suivi';
+            track.setAttribute('aria-label', "Ouvrir le suivi de l'alerte " + (index + 1));
+            track.addEventListener('click', () => openAlertDetail(alertRowPayload(row)));
+            actionCell.appendChild(track);
+          }
           const detailId = 'detail-' + index;
           const toggle = document.createElement('button');
           toggle.type = 'button';
@@ -1185,6 +1845,7 @@
           toggle.setAttribute('aria-controls', detailId);
           toggle.setAttribute('aria-expanded', 'false');
           actionCell.appendChild(toggle);
+          tr.appendChild(actionCell);
           body.appendChild(tr);
 
           const detailRow = document.createElement('tr');
@@ -1245,9 +1906,27 @@
     }
   }
 
+  function initAnalytics() {
+    const refresh = document.getElementById('analytics-refresh');
+    const auto = document.getElementById('analytics-autorefresh');
+    if (!refresh && !auto) return;
+    let timer = null;
+    const reload = () => initDashboard();
+    if (refresh) refresh.addEventListener('click', reload);
+    if (auto) {
+      auto.addEventListener('change', () => {
+        if (timer) { window.clearInterval(timer); timer = null; }
+        if (auto.checked) timer = window.setInterval(reload, 30000);
+      });
+    }
+  }
+
   const start = () => {
     initDashboard();
+    initAnalytics();
     initNavAlerts();
+    initNotifications();
+    initAlertsPage();
     initUpload();
     initUploadHistory();
     initSearch();
@@ -1260,3 +1939,7 @@
     start();
   }
 })();
+
+
+
+

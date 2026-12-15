@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Suivi des alertes{% endblock %}
+{% block content %}
+<div class="sb-page-heading sb-page-heading-split mb-3">
+  <div class="sb-page-heading-copy">
+    <p class="sb-eyebrow">Traitement</p>
+    <h1>Suivi des alertes</h1>
+    <p id="alerts-page-subtitle" class="sb-page-subtitle">Alertes critiques et état de résolution.</p>
+  </div>
+  <div class="sb-page-heading-actions">
+    <button id="alerts-reload" type="button" class="btn btn-sm btn-primary">Actualiser</button>
+    <a href="/analytics#alert-feed" class="btn btn-sm btn-outline-secondary">Flux en direct</a>
+  </div>
+</div>
+
+<div class="card sb-period-card mb-3">
+  <div class="card-body sb-alert-toolbar">
+    <div class="sb-period-field">
+      <label class="form-label" for="alerts-status">Statut</label>
+      <select id="alerts-status" class="form-select form-select-sm">
+        <option value="all" selected>Tous</option>
+        <option value="open">En cours</option>
+        <option value="resolved">Résolu</option>
+      </select>
+    </div>
+    <div class="sb-period-field">
+      <label class="form-label" for="alerts-zone">Zone</label>
+      <input id="alerts-zone" class="form-control form-control-sm" type="search" placeholder="Z1, Z2...">
+    </div>
+    <div class="sb-period-field">
+      <label class="form-label" for="alerts-severity">Gravité</label>
+      <select id="alerts-severity" class="form-select form-select-sm">
+        <option value="critical" selected>Critique</option>
+        <option value="warning">Avertissement</option>
+        <option value="">Toutes</option>
+      </select>
+    </div>
+    <div class="sb-period-field">
+      <label class="form-label" for="alerts-from">Du</label>
+      <input id="alerts-from" class="form-control form-control-sm" type="datetime-local">
+    </div>
+    <div class="sb-period-field">
+      <label class="form-label" for="alerts-to">Au</label>
+      <input id="alerts-to" class="form-control form-control-sm" type="datetime-local">
+    </div>
+    <div class="sb-period-field">
+      <label class="form-label" for="alerts-sort">Tri</label>
+      <select id="alerts-sort" class="form-select form-select-sm">
+        <option value="recent" selected>Plus récents</option>
+        <option value="oldest">Plus anciens</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="card sb-toolbar-card mb-3">
+  <div class="sb-toolbar">
+    <div class="sb-alert-counts">
+      <span id="alerts-total" class="sb-count-badge">0</span>
+      <span class="sb-toolbar-muted">alertes correspondantes</span>
+      <span id="alerts-counts" class="sb-toolbar-muted" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+</div>
+
+<div class="card sb-table-card">
+  <div class="table-responsive sb-table-wrap">
+    <table class="table sb-table-dense align-middle mb-0">
+      <caption class="visually-hidden">Alertes avec état de traitement</caption>
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Statut</th>
+          <th scope="col">Zone</th>
+          <th scope="col">Entité</th>
+          <th scope="col">Gravité</th>
+          <th scope="col">Message</th>
+          <th scope="col" class="text-end">Détails</th>
+        </tr>
+      </thead>
+      <tbody id="alerts-body"></tbody>
+    </table>
+  </div>
+  <div class="sb-table-foot">
+    <span id="alerts-page-label" class="sb-toolbar-muted" role="status" aria-live="polite"></span>
+    <div class="sb-pager">
+      <button id="alerts-prev" type="button" class="btn btn-sm btn-outline-secondary" disabled>Précédent</button>
+      <button id="alerts-next" type="button" class="btn btn-sm btn-outline-secondary">Suivant</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

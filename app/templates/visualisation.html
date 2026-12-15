@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Visualisation avancée{% endblock %}
+{% block content %}
+<div class="sb-page-heading sb-page-heading-split">
+  <div class="sb-page-heading-copy">
+    <p class="sb-eyebrow">Kibana</p>
+    <h1>Visualisation avancée</h1>
+    <p class="sb-page-subtitle">Tableau de bord « Smart Building IoT » et explorations visuelles avancées.</p>
+  </div>
+  <div class="sb-page-heading-actions">
+    <a class="btn btn-primary" href="{{ kibana_dashboard_url }}" target="_blank" rel="noopener">Ouvrir dans Kibana</a>
+  </div>
+</div>
+
+<div class="card shadow-sm sb-kibana-card">
+  <div class="card-header chart-card-header sb-kibana-toolbar">
+    <span>Tableau de bord Kibana</span>
+    <a class="btn btn-sm btn-outline-primary" href="{{ kibana_dashboard_url }}" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
+  </div>
+  <div class="card-body p-0">
+    <div class="sb-kibana-frame-wrap">
+      <iframe class="sb-kibana-frame" src="{{ kibana_dashboard_url }}" title="Tableau de bord Kibana Smart Building IoT" loading="lazy" referrerpolicy="no-referrer"></iframe>
+    </div>
+    <div class="sb-kibana-note">
+      <span>Si le tableau de bord ne s'affiche pas, Kibana restreint peut-être l'intégration dans un cadre.</span>
+      <a class="btn btn-sm btn-primary" href="{{ kibana_dashboard_url }}" target="_blank" rel="noopener">Ouvrir dans Kibana</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

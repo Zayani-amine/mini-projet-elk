@@ -1,43 +1,69 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Smart Building IoT{% endblock %} · Mini-Projet ELK</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg', v=asset_version) }}">
   <link rel="canonical" href="{{ public_base_url }}{{ request.path }}">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v=asset_version) }}" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v=asset_version) }}" defer></script>
 </head>
 <body class="sb-app">
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <span id="alert-status-global" class="visually-hidden" role="status" aria-atomic="true"></span>
 
   <header class="sb-topbar">
-    <a class="sb-brand" href="/">Smart Building</a>
+    <a class="sb-brand" href="/">
+      <span class="sb-brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12"></path><path d="M9 21v-7h6v7"></path></svg>
+      </span>
+      <span class="sb-brand-text">
+        <span class="sb-brand-name">Smart Building</span>
+        <span class="sb-brand-sub">IoT Platform</span>
+      </span>
+    </a>
     <button class="sb-nav-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Afficher ou masquer le menu">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4 7h16 M4 12h16 M4 17h16"></path>
       </svg>
     </button>
-    <form class="sb-top-search" role="search" action="/search" method="get">
+    <form class="sb-top-search" role="search" action="/results" method="get">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="11" cy="11" r="7"></circle>
         <path d="m20 20-3.5-3.5"></path>
       </svg>
-      <input type="search" name="q" placeholder="Rechercher dans les logs" aria-label="Rechercher dans les logs">
+      <input id="navbar-search-q" type="search" name="q" placeholder="Rechercher dans les logs (ex. z1, temperatur)" aria-label="Rechercher dans les logs">
     </form>
     <div class="sb-top-actions">
       <a class="sb-docs-link" href="/docs" target="_blank" rel="noopener">Documentation <span aria-hidden="true">&gt;</span><span class="visually-hidden">(ouvre un nouvel onglet)</span></a>
-      <button class="sb-icon-button" type="button" aria-label="Notifications">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
-          <path d="M10 21h4"></path>
-        </svg>
-      </button>
+      <div class="sb-notif-wrap">
+        <button id="notif-toggle" class="sb-icon-button" type="button" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" aria-controls="notif-panel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+            <path d="M10 21h4"></path>
+          </svg>
+          <span id="notif-badge" class="sb-notif-badge d-none" aria-hidden="true">0</span>
+        </button>
+        <div id="notif-panel" class="sb-notif-panel d-none" role="region" aria-label="Notifications d'alertes">
+          <div class="sb-notif-head">
+            <span class="fw-semibold">Alertes critiques</span>
+            <div class="sb-notif-head-actions">
+              <span id="notif-status" class="sb-notif-status">Connexion…</span>
+              <button id="notif-mark-read" type="button" class="sb-notif-link-btn">Tout marquer lu</button>
+            </div>
+          </div>
+          <ul id="notif-list" class="sb-notif-list" aria-live="polite"></ul>
+          <div class="sb-notif-foot">
+            <a href="/alerts">Voir toutes les alertes</a>
+            <a href="/analytics#alert-feed">Flux en direct</a>
+          </div>
+        </div>
+      </div>
       <a class="sb-icon-button" href="/upload" aria-label="Déposer un fichier">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 16V4 M7 9l5-5 5 5 M4 20h16"></path>
@@ -73,15 +99,21 @@
       <p class="sb-nav-section">Données</p>
       <ul class="sb-nav">
         <li>
-          <a class="sb-nav-link {{ 'active' if request.path == '/results' else '' }}" href="/results" {{ 'aria-current=page' if request.path == '/results' else '' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"></path><path d="M8 10h8 M8 14h5"></path></svg>
-            <span class="sb-nav-label">Résultats</span>
+          <a class="sb-nav-link {{ 'active' if request.path == '/analytics' else '' }}" href="/analytics" {{ 'aria-current=page' if request.path == '/analytics' else '' }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9 M10 19V5 M16 19v-7 M22 19h-20"></path><path d="M4 5h4l4 4 4-6 4 3"></path></svg>
+            <span class="sb-nav-label">Analyses</span>
           </a>
         </li>
         <li>
-          <a class="sb-nav-link" href="{{ kibana_url }}" target="_blank" rel="noopener">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9 M10 19V5 M16 19v-7 M22 19h-20"></path></svg>
-            <span class="sb-nav-label">Kibana</span><span class="visually-hidden">(ouvre un nouvel onglet)</span>
+          <a class="sb-nav-link {{ 'active' if request.path == '/alerts' else '' }}" href="/alerts" {{ 'aria-current=page' if request.path == '/alerts' else '' }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 7-3 7-3 9h18c0-2-3-2-3-9a6 6 0 0 0-6-6"></path><path d="M10 21h4"></path></svg>
+            <span class="sb-nav-label">Alertes</span>
+          </a>
+        </li>
+        <li>
+          <a class="sb-nav-link {{ 'active' if request.path == '/results' else '' }}" href="/results" {{ 'aria-current=page' if request.path == '/results' else '' }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"></path><path d="M8 10h8 M8 14h5"></path></svg>
+            <span class="sb-nav-label">Résultats</span>
           </a>
         </li>
       </ul>
@@ -99,7 +131,18 @@
             <span class="sb-nav-label">Historique JSON</span><span class="visually-hidden">(ouvre un nouvel onglet)</span>
           </a>
         </li>
+        <li>
+          <a class="sb-nav-link {{ 'active' if request.path == '/visualisation' else '' }}" href="/visualisation" {{ 'aria-current=page' if request.path == '/visualisation' else '' }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path></svg>
+            <span class="sb-nav-label">Visualisation avancée</span>
+          </a>
+        </li>
       </ul>
+      <div class="sb-sidebar-card">
+        <p class="sb-sidebar-card-title">Kibana</p>
+        <p class="sb-sidebar-card-text">Tableaux de bord et explorations visuelles avancées.</p>
+        <a class="sb-sidebar-card-link" href="{{ kibana_url }}" target="_blank" rel="noopener">Ouvrir Kibana<span class="visually-hidden"> (ouvre un nouvel onglet)</span></a>
+      </div>
     </div>
     <div class="sb-sidebar-footer"><span>Mini-Projet ELK</span><span>Smart Building IoT</span></div>
   </nav>
@@ -110,6 +153,36 @@
     {% block content %}{% endblock %}
   </main>
 
+  <div id="toast-container" class="sb-toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <div id="alert-detail-modal" class="sb-modal d-none" role="dialog" aria-modal="true" aria-labelledby="alert-detail-title">
+    <div class="sb-modal-backdrop" data-alert-detail-close></div>
+    <div class="sb-modal-card" role="document">
+      <div class="sb-modal-head">
+        <h2 id="alert-detail-title" class="sb-modal-title">Détail de l'alerte</h2>
+        <button type="button" class="sb-modal-close" data-alert-detail-close aria-label="Fermer le détail">×</button>
+      </div>
+      <div class="sb-modal-body">
+        <div class="sb-modal-status-row">
+          <span id="alert-detail-status" class="sb-status-pill sb-status-open">En cours</span>
+          <span id="alert-detail-severity" class="sb-sev sb-sev-critical">Critique</span>
+        </div>
+        <dl id="alert-detail-fields" class="sb-detail-fields"></dl>
+        <details class="sb-detail-json">
+          <summary>Données JSON</summary>
+          <pre id="alert-detail-json" tabindex="0" aria-label="Données JSON de l'alerte"></pre>
+        </details>
+      </div>
+      <div class="sb-modal-foot">
+        <label class="visually-hidden" for="alert-detail-note">Note de traitement</label>
+        <input id="alert-detail-note" class="form-control form-control-sm" type="text" maxlength="1000" placeholder="Note de traitement (facultatif)">
+        <button id="alert-detail-resolve" type="button" class="btn btn-sm btn-success">Marquer résolu</button>
+        <button id="alert-detail-reopen" type="button" class="btn btn-sm btn-outline-secondary">Rouvrir</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-alert-detail-close>Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <footer class="sb-footer">
     <div class="sb-footer-inner">
       <span>Mini-Projet ELK · Smart Building IoT</span>
@@ -118,3 +191,4 @@
   </footer>
 </body>
 </html>
+

@@ -1,21 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Résultats de recherche{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-  <div>
-    <div class="sb-page-heading">
-      <p class="sb-eyebrow">Recherche</p>
-      <h1>Résultats de recherche</h1>
-      <p class="sb-page-subtitle">Requête : <span id="results-query" class="fw-semibold">En attente</span></p>
-    </div>
+<div class="sb-page-heading sb-page-heading-split mb-3">
+  <div class="sb-page-heading-copy">
+    <p class="sb-eyebrow">Recherche</p>
+    <h1>Résultats de recherche</h1>
+    <p class="sb-page-subtitle">Requête : <span id="results-query" class="fw-semibold">En attente</span></p>
   </div>
-  <div class="d-flex gap-2">
-    <a href="/search" class="btn btn-outline-secondary">Nouvelle recherche</a>
-    <button id="export-csv" type="button" class="btn btn-primary">Exporter en CSV<span class="visually-hidden"> dans un nouvel onglet</span></button>
+  <div class="sb-page-heading-actions">
+    <a href="/search" class="btn btn-sm btn-outline-secondary">Nouvelle recherche</a>
+    <button id="export-csv" type="button" class="btn btn-sm btn-primary">Exporter en CSV<span class="visually-hidden"> dans un nouvel onglet</span></button>
   </div>
 </div>
 
-<div id="results-loading" class="text-center py-5">
+<div id="results-loading" class="sb-state-block">
   <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Chargement</span></div>
   <p class="text-muted mt-3 mb-0">Recherche des logs…</p>
 </div>
@@ -26,16 +24,16 @@
   <button id="results-retry" type="button" class="btn btn-sm btn-outline-danger mt-2">Réessayer</button>
 </div>
 
-<div class="card shadow-sm mb-3">
-  <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-      <span class="badge text-bg-primary" id="results-total">Chargement…</span>
-      <span class="text-muted small" aria-live="polite">documents trouvés</span>
-      <span id="results-took" class="text-muted small"></span>
+<div class="card sb-toolbar-card mb-3">
+  <div class="sb-toolbar">
+    <div class="sb-toolbar-group">
+      <span class="sb-count-badge" id="results-total">Chargement…</span>
+      <span class="sb-toolbar-muted">documents trouvés</span>
+      <span id="results-took" class="sb-toolbar-muted" aria-live="polite"></span>
     </div>
-    <div class="d-flex align-items-center gap-2">
-      <label for="results-sort" class="form-label small mb-0">Tri</label>
-      <select id="results-sort" class="form-select form-select-sm w-auto">
+    <div class="sb-toolbar-group">
+      <label for="results-sort" class="form-label mb-0">Tri</label>
+      <select id="results-sort" class="form-select form-select-sm sb-sort-select">
         <option value="recent">Plus récents</option>
         <option value="oldest">Plus anciens</option>
       </select>
@@ -43,11 +41,11 @@
   </div>
 </div>
 
-<div class="card shadow-sm">
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
+<div class="card sb-table-card">
+  <div class="table-responsive sb-table-wrap">
+    <table class="table sb-table-dense align-middle mb-0">
       <caption class="visually-hidden">Documents correspondant à la recherche</caption>
-      <thead class="table-light">
+      <thead>
         <tr>
           <th scope="col">Date</th>
           <th scope="col">Type</th>
@@ -61,12 +59,12 @@
       <tbody id="results-body"></tbody>
     </table>
   </div>
-  <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <span id="results-count" class="text-muted small" role="status" aria-live="polite"></span>
-    <div class="d-flex align-items-center gap-2">
-      <button id="prev-page" type="button" class="btn btn-sm btn-outline-primary" disabled>Précédent</button>
-      <span id="page-label" class="small text-muted" role="status" aria-live="polite">Chargement…</span>
-      <button id="next-page" type="button" class="btn btn-sm btn-outline-primary" disabled>Suivant</button>
+  <div class="sb-table-foot">
+    <span id="results-count" class="sb-toolbar-muted" role="status" aria-live="polite"></span>
+    <div class="sb-pager">
+      <button id="prev-page" type="button" class="btn btn-sm btn-outline-secondary" disabled>Précédent</button>
+      <span id="page-label" class="sb-toolbar-muted" role="status" aria-live="polite">Chargement…</span>
+      <button id="next-page" type="button" class="btn btn-sm btn-outline-secondary" disabled>Suivant</button>
     </div>
   </div>
 </div>
