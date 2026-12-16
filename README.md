@@ -24,7 +24,7 @@ Les PDF de sprint 1 utilisent un décalage de -6 (leur `ELK-7` correspond à `EL
 | 3 | S5-S6 | ELK-19 à ELK-24 `[T13]`-`[T18]` | Terminé (upload, ingestion, recherche, API) |
 | 4 | S7-S8 | ELK-25 à ELK-31 `[T19]`-`[T25]` | Terminé (frontend Bootstrap 5, KPIs, export CSV, cache Redis, Kibana) |
 | 5 | S9-S10 | ELK-32 à ELK-34 `[T26]`-`[T28]` | Terminé (observabilité : `/health`, `/metrics`, Prometheus, Grafana, revue n°3) |
-| 6 | S11-S12 | ELK-35, ELK-36 `[T29]`-`[T30]`* | À venir (tests, CI/CD, livraison) |
+| 6 | S11-S12 | ELK-35, ELK-36 `[T29]`-`[T30]`* | Terminé (tests pytest, CI/CD, livraison) |
 
 \* Numérotation Sprint 6 déduite du décalage Jira ; à confirmer.
 
@@ -50,6 +50,8 @@ README.md               ce fichier
 docker-compose.yml      6 services du socle (ELK-14)
 Dockerfile              image Flask python:3.11-slim (ELK-15)
 requirements.txt        dépendances Python minimales (ELK-15)
+requirements-dev.txt    dépendances de test (pytest 8.3.4, ELK-35)
+.dockerignore           exclusions du contexte de build (.env, docs, tests, git, caches)
 elasticsearch/
   load_templates.sh     chargement des 6 index templates
   templates/            sb-logs-{capteurs,alertes,maintenance,energie,occupation}-*.json et ingest-errors.json
@@ -67,7 +69,7 @@ kibana/
 app/
   api/ services/ models/ utils/   backend Flask (ELK-19 à ELK-24)
   templates/ static/             frontend Bootstrap 5 (ELK-25 à ELK-31)
-  tests/                         pytest (ELK-35)
+  tests/                         suite pytest hors ligne : 108 tests, 8 modules (ELK-35)
 scripts/
   generate_logs.py      simulateur Faker ~300 capteurs (ELK-16)
 data/
@@ -80,7 +82,7 @@ monitoring/             Prometheus, Alertmanager et Grafana (ELK-33, ELK-34)
   prometheus/           prometheus.yml (scrape webapp:5000/metrics) et alerts.yml (règles ELK-47/ELK-48)
   alertmanager/         alertmanager.yml (récepteur noop, regroupement alertname/zone)
   grafana/              provisioning (datasource Prometheus, provider) et 3 dashboards JSON
-.github/workflows/      GitHub Actions (ELK-18, ELK-35)
+.github/workflows/      GitHub Actions : 4 jobs static-checks, tests, compose-check, docker-build (ELK-18, ELK-35, ELK-36)
 ```
 
 ## Documentation
@@ -92,6 +94,8 @@ monitoring/             Prometheus, Alertmanager et Grafana (ELK-33, ELK-34)
 - `docs/ELK_S2_Mapping_ES_MongoDB_Redis.pdf` — mappings ES, schémas MongoDB, clés Redis (S2).
 - `docs/schemas_README.md` — modes d'emploi des templates et du script MongoDB.
 - `docs/sprints/sprint-05-observabilite.pdf` — dossier technique Sprint 5 et revue n°3 : fonctionnement de l'observabilité et cas d'usage (ELK-32, ELK-33, ELK-34, ELK-47, ELK-48).
+- `docs/sprints/sprint-06-livraison.pdf` — dossier technique Sprint 6 : tests pytest hors ligne, cache Redis de la recherche, CI/CD à 4 jobs et livraison (ELK-35, ELK-36).
+- `docs/guide_elk_donnees_logstash_recherche_redis_mongo.md` — guide des données, Logstash, recherche, cache Redis et MongoDB.
 
 ## Démarrage rapide
 
@@ -142,7 +146,25 @@ La documentation interactive Swagger UI est disponible sur `http://localhost:500
 - **ELK-48 (US12).** Règles Prometheus : `TemperatureCritique` (`elk_temperature_max_celsius > 30`), `Co2Critique` (`elk_co2_max_ppm > 1200`) et `SurconsommationEnergie` (`elk_energy_overconsumption > 0`) avec `ticket: ELK-48`. Règles techniques : `DependanceIndisponible` (`elk_dependency_up == 0`) et `MetriquesPerimees` (jauges non rafraîchies depuis plus de 180 s).
 - **Test E2E.** `python3 scripts/e2e_smoke.py` vérifie `/health`, la propagation `X-Trace-Id`, `/health/ready`, dépose un fichier `capteurs` frais (température Z1 = 35 °C, CO2 Z2 = 1400 ppm), attend l'indexation Elasticsearch puis le rafraîchissement des jauges `/metrics`, et, si la pile d'observabilité tourne, les cibles Prometheus, les 5 règles, les alertes `TemperatureCritique` et `Co2Critique` à l'état `firing`, leur réception par Alertmanager et les 3 dashboards Grafana. Options : `--skip-observability` (socle seul), `--skip-alerts`, `--metrics-timeout`, `--alert-timeout`.
 
-Le endpoint `POST /api/v1/upload` valide le format, détecte le type de log, copie le fichier dans `data/inbox/uploads/` avec le statut `ingesting`, puis un polleur Flask interroge Elasticsearch par `source_file_id` pour passer le document à `indexed` dès que `logs_count` événements sont présents (ELK-21). Le endpoint `GET /api/v1/files/<file_id>` retourne les métadonnées, l'aperçu des 10 premières lignes (ELK-20) et le statut d'indexation. Le endpoint `GET /api/v1/search` interroge `sb-logs-*,logs-*` avec `q`, `log_type`, `from`, `to`, `source_file_id`, `severity`, `zone`, `entity_id`, `page`, `size` et `sort` (ELK-23) ; chaque requête est tracée dans la collection Mongo `searches` et consultable via `GET /api/v1/history`. L'endpoint `GET /api/v1/suggest` propose des valeurs réelles issues d'Elasticsearch pendant la saisie, avec repli flou `fuzziness: AUTO`, cache Redis de 30 s et aucune écriture dans l'historique.
+### Tests et CI/CD (Sprint 6 : ELK-35, ELK-36)
+
+- **ELK-35 — suite pytest hors ligne.** `app/tests/` contient 108 tests répartis en 8 modules (`test_alerts.py`, `test_cache.py`, `test_dashboard.py`, `test_generate_logs.py`, `test_health_errors.py`, `test_observability.py`, `test_search.py`, `test_upload.py`). La suite utilise le client de test Flask et des doublures locales pour Elasticsearch, MongoDB et Redis : elle ne démarre aucun conteneur et n'effectue aucun appel réseau. `requirements-dev.txt` ajoute `pytest==8.3.4` aux dépendances d'exécution.
+
+  ```bash
+  python -m pip install -r requirements-dev.txt
+  python -m pytest -q
+  ```
+
+  Sans Python local équipé, le même contrôle s'exécute dans l'image Python 3.11 :
+
+  ```bash
+  docker run --rm -v "$PWD":/src -w /src python:3.11-slim sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
+  ```
+
+- **ELK-36 — CI/CD et livraison.** Le workflow `.github/workflows/ci.yml` s'exécute sur chaque push vers `main` ou `sprint-*` et chaque PR vers `main`. Quatre jobs indépendants : `static-checks` (compilation, contrat OpenAPI, contrôles Kibana et observabilité, vérification des livrables et génération de logs), `tests` (`pytest`), `compose-check` (`docker compose config`) et `docker-build` (construction de l'image `elk-webapp:ci` puis smoke test `/health` dans le conteneur avec les threads de fond désactivés). Le dossier `docs/sprints/sprint-06-livraison.pdf` documente la stratégie de test, le cache et la chaîne de livraison.
+- **Cache Redis de la recherche.** `GET /api/v1/search` met en cache 60 s le résultat Elasticsearch dans Redis sous une clé `elk:search:v1:<sha1>` calculée à partir de la requête normalisée, des filtres, de la pagination et du tri. La réponse et le document d'historique exposent `cache_hit` (`false` après appel Elasticsearch, `true` lors d'un succès du cache) ; un hit Redis enregistre toujours une nouvelle recherche dans MongoDB avec un nouveau `history_id`. Une panne Redis est ignorée et la recherche repasse par Elasticsearch.
+
+Le endpoint `POST /api/v1/upload` valide le format, détecte le type de log, copie le fichier dans `data/inbox/uploads/` avec le statut `ingesting`, puis un polleur Flask interroge Elasticsearch par `source_file_id` pour passer le document à `indexed` dès que `logs_count` événements sont présents (ELK-21). Le endpoint `GET /api/v1/files/<file_id>` retourne les métadonnées, l'aperçu des 10 premières lignes (ELK-20) et le statut d'indexation. Le endpoint `GET /api/v1/search` interroge `sb-logs-*,logs-*` avec `q`, `log_type`, `from`, `to`, `source_file_id`, `severity`, `zone`, `entity_id`, `page`, `size` et `sort` (ELK-23) ; il met en cache 60 s le résultat Elasticsearch dans Redis (`cache Redis de 60 s`, clé `elk:search:v1:*`) et trace chaque requête dans `searches`, consultable via `GET /api/v1/history`. L'endpoint `GET /api/v1/suggest` propose des valeurs réelles issues d'Elasticsearch pendant la saisie, avec repli flou `fuzziness: AUTO`, cache Redis de 30 s et aucune écriture dans l'historique.
 
 Ports exposés : `5000` (Flask), `9200` (Elasticsearch), `5601` (Kibana), `${MONGODB_PORT:-27017}` (MongoDB sur `127.0.0.1` uniquement). Avec le profil `observability` : `9090` (Prometheus), `9093` (Alertmanager) et `3000` (Grafana). Redis et Logstash restent internes au réseau Docker.
 
@@ -191,7 +213,7 @@ curl --get localhost:5000/api/v1/search --data-urlencode 'q=temperatur' --data-u
 curl 'localhost:5000/api/v1/history?page=1&size=10'
 ```
 
-La recherche retourne `results`, `total`, `page`, `size`, `took_ms` et `history_id`. Le paramètre `q` est tolérant aux fautes de frappe (`temperatur` trouve `temperature`) et propose cet exemple dans Swagger UI : les correspondances exactes restent prioritaires, puis une requête floue `fuzziness: AUTO` est appliquée. Les filtres `from`/`to` restent inclusifs, acceptent l'ISO-8601 avec `Z` et sont saisis avec un calendrier `datetime-local` dans Swagger UI, converti en UTC avant envoi. `size` est plafonné à 100. Chaque recherche valide ajoute un document dans `searches` avec `cache_hit: false` ; l'historique est trié du plus récent au plus ancien et conservé 90 jours par le TTL MongoDB.
+La recherche retourne `results`, `total`, `page`, `size`, `took_ms`, `history_id` et `cache_hit`. Le paramètre `q` est tolérant aux fautes de frappe (`temperatur` trouve `temperature`) et propose cet exemple dans Swagger UI : les correspondances exactes restent prioritaires, puis une requête floue `fuzziness: AUTO` est appliquée. Les filtres `from`/`to` restent inclusifs, acceptent l'ISO-8601 avec `Z` et sont saisis avec un calendrier `datetime-local` dans Swagger UI, converti en UTC avant envoi. `size` est plafonné à 100. Chaque recherche valide ajoute un document dans `searches` : `cache_hit: false` après un appel Elasticsearch, `cache_hit: true` lorsque le résultat provient du cache Redis de 60 s (clé `elk:search:v1:<sha1>`) ; un nouvel identifiant `history_id` est retourné dans les deux cas. L'historique est trié du plus récent au plus ancien et conservé 90 jours par le TTL MongoDB.
 
 ## Vérification ELK-24
 
@@ -273,4 +295,4 @@ bash -n kibana/setup_data_view.sh
 
 - Port de l'application web : 5000 dans le livrable d'architecture, 8000 dans le sujet. Valeur actuelle : 5000.
 - Version ELK figée à 8.17.0 : le layer de l'image 8.19.0 est corrompu dans le cache Docker local.
-- Durées de vie Redis appliquées : 60 s pour la température, les alertes et l'occupation, 10 s pour l'énergie, 300 s pour les prévisions de maintenance et 30 s pour les suggestions ; la recherche complète n'est pas mise en cache. Les clés KPI sont versionées `elk:kpi:v3:*` et intègrent la période pour les indicateurs sensibles au temps. Seuils ELK-22 fixés dans le pipeline Logstash.
+- Durées de vie Redis appliquées : 60 s pour la recherche (`elk:search:v1:*`), la température, les alertes et l'occupation, 10 s pour l'énergie, 300 s pour les prévisions de maintenance et 30 s pour les suggestions. Les clés KPI sont versionées `elk:kpi:v3:*` et intègrent la période pour les indicateurs sensibles au temps. Seuils ELK-22 fixés dans le pipeline Logstash.

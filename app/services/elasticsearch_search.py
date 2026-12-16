@@ -200,7 +200,7 @@ def build_query(params):
     return {"match_all": {}}
 
 
-def build_history_document(params, result):
+def build_history_document(params, result, cache_hit=False):
     return {
         "created_at": datetime.now(timezone.utc),
         "query": params["q"],
@@ -218,7 +218,7 @@ def build_history_document(params, result):
         "page": params["page"],
         "results_count": result["total"],
         "took_ms": result["took_ms"],
-        "cache_hit": False,
+        "cache_hit": bool(cache_hit),
     }
 
 
