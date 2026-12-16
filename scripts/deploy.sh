@@ -124,6 +124,7 @@ KIBANA_URL="${KIBANA_URL:-http://localhost:5601}"
 export ES_URL KIBANA_URL
 python3 scripts/repair_sb_logs_log_type_index.py
 bash elasticsearch/load_templates.sh
+bash kibana/setup_data_view.sh
 bash kibana/import_dashboard.sh
 
 if docker compose ps --services --filter status=running | grep -qx proxy; then
