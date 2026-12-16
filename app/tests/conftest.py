@@ -15,9 +15,14 @@ from app.app import create_app
 
 
 @pytest.fixture(scope="session")
-def app():
+def app(tmp_path_factory):
+    storage_root = tmp_path_factory.mktemp("app-storage")
     application = create_app()
-    application.config.update(TESTING=True)
+    application.config.update(
+        TESTING=True,
+        STAGING_DIR=str(storage_root / "staging"),
+        INBOX_DIR=str(storage_root / "inbox"),
+    )
     yield application
     application.config["TESTING"] = False
 

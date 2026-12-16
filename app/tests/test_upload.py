@@ -240,7 +240,7 @@ def test_upload_endpoint_database_failure_removes_staged_file(client, app, stora
     assert list((storage / "staging").iterdir()) == []
 
 
-def test_upload_endpoint_publish_failure_marks_document_failed(client, app, monkeypatch):
+def test_upload_endpoint_publish_failure_marks_document_failed(client, app, storage, monkeypatch):
     monkeypatch.setitem(app.config, "MAX_UPLOAD_BYTES", 10000)
     collection = FakeCollection()
     monkeypatch.setattr(files_api, "get_files_collection", lambda: collection)
