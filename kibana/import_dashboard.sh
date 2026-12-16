@@ -13,6 +13,8 @@ if [ ! -f "$NDJSON_FILE" ]; then
   exit 1
 fi
 
+bash "$SCRIPT_DIR/setup_data_view.sh"
+
 response="$(curl -sS -u "$ES_USER:$ELASTIC_PASSWORD" \
   -X POST "$KIBANA_URL/api/saved_objects/_import?overwrite=true" \
   -H 'kbn-xsrf: true' \

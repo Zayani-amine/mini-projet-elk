@@ -1,0 +1,50 @@
+{
+  "index_patterns": ["sb-logs-*"],
+  "priority": 100,
+  "version": 1,
+  "_meta": {
+    "description": "sb-logs-catchall"
+  },
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s"
+    },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "@timestamp": {"type": "date"},
+        "log_type": {"type": "keyword"},
+        "entity_id": {"type": "keyword"},
+        "source_file_id": {"type": "keyword"},
+        "ingested_at": {"type": "date"},
+        "sensor_id": {"type": "keyword"},
+        "alert_id": {"type": "keyword"},
+        "meter_id": {"type": "keyword"},
+        "room_id": {"type": "keyword"},
+        "equipment_id": {"type": "keyword"},
+        "zone": {"type": "keyword"},
+        "floor": {"type": "integer"},
+        "measure": {"type": "keyword"},
+        "value": {"type": "float"},
+        "unit": {"type": "keyword"},
+        "status": {"type": "keyword"},
+        "severity": {"type": "keyword"},
+        "rule": {"type": "keyword"},
+        "threshold": {"type": "float"},
+        "threshold_breached": {"type": "boolean"},
+        "energy_type": {"type": "keyword"},
+        "quantity": {"type": "float"},
+        "present_count": {"type": "integer"},
+        "capacity": {"type": "integer"},
+        "occupancy_rate": {"type": "float"},
+        "equipment_type": {"type": "keyword"},
+        "wear_level": {"type": "float"},
+        "predicted_failure": {"type": "boolean"},
+        "estimated_due_date": {"type": "date"},
+        "message": {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}}
+      }
+    }
+  }
+}

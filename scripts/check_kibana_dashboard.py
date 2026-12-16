@@ -17,10 +17,10 @@ LAYOUT_JSON = [
     {"i": "panel_4", "x": 0, "y": 30, "w": 48, "h": 15},
 ]
 VISUALIZATIONS = {
-    "smart-building-temperature-zone-heure": "Température moyenne · 7 j (°C)",
+    "smart-building-temperature-zone-heure": "Température moyenne · 7j (°C)",
     "smart-building-alertes-critiques-jour": "Alertes critiques · 24 h",
-    "smart-building-energie-temps-reel": "Consommation d'énergie (kWh) · 7 j",
-    "smart-building-occupation-7d": "Occupation moyenne par salle · 7 j (%)",
+    "smart-building-energie-temps-reel": "Consommation d'énergie (kWh) · 7j",
+    "smart-building-occupation-7d": "Occupation moyenne par salle · 7j (%)",
     "smart-building-maintenance-future": "Prévisions de maintenance à venir",
 }
 
@@ -141,7 +141,7 @@ def check_visualization_semantics(objects):
     vis_dump = json.dumps(state, ensure_ascii=False)
     filter_dump = json.dumps(filters, ensure_ascii=False)
     description = by_id["smart-building-maintenance-future"]["attributes"].get("description", "")
-    for marker in ('"type": "top_hits"', '"size": 1', '"@timestamp"', "estimated_due_date"):
+    for marker in ('"type": "top_hits"', '"aggregate": "concat"', '"field": "estimated_due_date"', '"sortField": "@timestamp"', '"sortOrder": "desc"', '"size": 1'):
         if marker not in vis_dump:
             fail("Maintenance visualization is missing marker: %s" % marker)
     for marker in ("predicted_failure", "estimated_due_date"):
@@ -163,6 +163,8 @@ def check_dashboard(obj):
     if refresh.get("pause") is not False or refresh.get("value") != 60000:
         fail("Dashboard refresh interval is incorrect")
     panels = json.loads(attributes["panelsJSON"])
+    if any(panel.get("type") != "visualization" for panel in panels):
+        fail("Dashboard panels must declare visualization type")
     actual = [panel["gridData"] for panel in panels]
     for expected in LAYOUT_JSON:
         if expected not in actual:
@@ -201,9 +203,17 @@ def check_scripts_and_docs(objects):
             fail("Generator is missing field needed by Kibana: %s" % marker)
     template_dir = ROOT / "elasticsearch/templates"
     template_text = "\n".join(path.read_text(encoding="utf-8") for path in template_dir.glob("*.json"))
-    for marker in ("unit", "occupancy_rate", "estimated_due_date", "severity", "equipment_id"):
+    for marker in ("unit", "occupancy_rate", "estimated_due_date", "severity", "equipment_id", "sb-logs-*"):
         if marker not in template_text:
             fail("Elasticsearch templates are missing Kibana field: %s" % marker)
+    repair = (ROOT / "scripts/repair_sb_logs_log_type_index.py").read_text(encoding="utf-8")
+    for marker in ("sb-logs-log_type-2026.11", "INDEX_DELETED", "unit", "quantity"):
+        if marker not in repair:
+            fail("Repair script is missing marker: %s" % marker)
+    deploy = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
+    for marker in ("elasticsearch/load_templates.sh", "repair_sb_logs_log_type_index.py", "kibana/import_dashboard.sh"):
+        if marker not in deploy:
+            fail("deploy.sh is missing marker: %s" % marker)
 
 
 objects = load_objects()

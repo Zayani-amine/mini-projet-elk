@@ -39,6 +39,7 @@ replacements = {
     "ELASTIC_PASSWORD": secrets.token_hex(16),
     "KIBANA_SYSTEM_PASSWORD": secrets.token_hex(16),
     "MONGO_INITDB_ROOT_PASSWORD": secrets.token_hex(16),
+    "KIBANA_ENCRYPTION_KEY": secrets.token_hex(32),
 }
 mongo_password = replacements["MONGO_INITDB_ROOT_PASSWORD"]
 replacements["MONGODB_URI"] = (
@@ -118,8 +119,11 @@ set -a
 . ./.env
 set +a
 
+ES_URL="${ES_URL:-http://localhost:9200}"
 KIBANA_URL="${KIBANA_URL:-http://localhost:5601}"
-export KIBANA_URL
+export ES_URL KIBANA_URL
+python3 scripts/repair_sb_logs_log_type_index.py
+bash elasticsearch/load_templates.sh
 bash kibana/setup_data_view.sh
 bash kibana/import_dashboard.sh
 

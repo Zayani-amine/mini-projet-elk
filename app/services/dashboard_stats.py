@@ -327,7 +327,7 @@ def fetch_energy_realtime(now, period=None):
     buckets = []
     for minute_bucket in _buckets(recent, "per_minute"):
         minute = minute_bucket.get("key_as_string", "")
-        for unit_bucket in _buckets(minute_bucket, "by_unit"):
+        for unit_bucket in (minute_bucket.get("by_unit") or {}).get("buckets", []):
             total = _rounded(unit_bucket.get("total", {}).get("value"))
             if total is None:
                 continue

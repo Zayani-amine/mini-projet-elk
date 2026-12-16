@@ -4,6 +4,7 @@ from apiflask import APIFlask
 from flask import render_template, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from app.api.alerts import api_v1_alerts
 from app.api.dashboard import api_v1_dashboard
 from app.api.errors import (
     ERROR_RESPONSE,
@@ -14,6 +15,8 @@ from app.api.errors import (
 )
 from app.api.files import api_v1
 from app.api.search import api_v1_search
+from flask_sock import Sock
+from app.api.alerts_ws import register_alerts_ws
 
 JSON_RESPONSE = {
     "description": "Réponse JSON",
@@ -190,6 +193,7 @@ def create_app():
         {"name": "Fichiers", "description": "Upload, suivi et aperçu des fichiers"},
         {"name": "Recherche", "description": "Recherche Elasticsearch et historique MongoDB"},
         {"name": "Tableau de bord", "description": "KPI, export et suivi des fichiers"},
+        {"name": "Alertes", "description": "Suivi et traitement des alertes critiques"},
         {"name": "Interface web", "description": "Pages Bootstrap du tableau de bord"},
     ]
 
@@ -199,20 +203,45 @@ def create_app():
     app.config["STAGING_DIR"] = os.environ.get("STAGING_DIR", "/app/data/staging")
     app.config["INBOX_DIR"] = os.environ.get("INBOX_DIR", "/app/data/inbox/uploads")
 
+    def compute_asset_version():
+        latest = 0
+        static_root = os.path.join(app.root_path, "static")
+        for dirpath, _dirnames, filenames in os.walk(static_root):
+            for filename in filenames:
+                try:
+                    latest = max(latest, int(os.path.getmtime(os.path.join(dirpath, filename))))
+                except OSError:
+                    continue
+        return latest or 1
+
+    app.config["ASSET_VERSION"] = compute_asset_version()
+
     @app.context_processor
     def inject_site_settings():
+        kibana_url = os.environ.get("KIBANA_URL", "http://localhost:5601").rstrip("/")
+        dashboard_id = os.environ.get("KIBANA_DASHBOARD_ID", "smart-building-iot")
         return {
             "public_base_url": os.environ.get("PUBLIC_BASE_URL", "http://localhost:5000").rstrip("/"),
-            "kibana_url": os.environ.get("KIBANA_URL", "http://localhost:5601").rstrip("/"),
+            "kibana_url": kibana_url,
+            "kibana_dashboard_url": kibana_url + "/app/dashboards#/view/" + dashboard_id,
+            "asset_version": app.config["ASSET_VERSION"],
         }
+
+    sock = Sock(app)
+    register_alerts_ws(sock)
 
     app.register_blueprint(api_v1)
     app.register_blueprint(api_v1_search)
     app.register_blueprint(api_v1_dashboard)
+    app.register_blueprint(api_v1_alerts)
 
     @app.after_request
     def disable_docs_cache(response):
-        if request.path in ("/docs", "/openapi.json"):
+        if request.path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "no-cache")
+            response.headers.setdefault("Pragma", "no-cache")
+            return response
+        if request.path in ("/docs", "/openapi.json") or response.mimetype == "text/html":
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"
@@ -265,10 +294,25 @@ def create_app():
     def search_page():
         return render_template("search.html")
 
+    @app.get("/analytics")
+    @app.doc(summary="Page d'analyses avanc?es", tags=["Interface web"])
+    def analytics_page():
+        return render_template("analytics.html")
+
     @app.get("/results")
     @app.doc(summary="Page des résultats de recherche", tags=["Interface web"])
     def results_page():
         return render_template("results.html")
+
+    @app.get("/visualisation")
+    @app.doc(summary="Page de visualisation Kibana", tags=["Interface web"])
+    def visualisation_page():
+        return render_template("visualisation.html")
+
+    @app.get("/alerts")
+    @app.doc(summary="Page de suivi des alertes", tags=["Interface web"])
+    def alerts_page():
+        return render_template("alerts.html")
 
     @app.get("/health")
     @app.doc(

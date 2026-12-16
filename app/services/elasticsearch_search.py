@@ -170,6 +170,8 @@ def build_query(params):
                 },
             ]
         )
+        for field in ("entity_id", "zone", "sensor_id", "meter_id", "room_id", "equipment_id", "severity", "status", "measure", "log_type", "rule", "equipment_type", "energy_type", "source_file"):
+            should.append({"term": {field: {"value": params["q"], "case_insensitive": True, "boost": 2}}})
 
     for key, field in (
         ("log_type", "log_type"),
@@ -179,7 +181,7 @@ def build_query(params):
         ("entity_id", "entity_id"),
     ):
         if params[key]:
-            filters.append({"term": {field: params[key]}})
+            filters.append({"term": {field: {"value": params[key], "case_insensitive": True}}})
 
     if params["date_from"] or params["date_to"]:
         bounds = {}
@@ -267,7 +269,7 @@ def _suggest_filters(params):
         ("entity_id", "entity_id"),
     ):
         if params.get(key):
-            filters.append({"term": {field: params[key]}})
+            filters.append({"term": {field: {"value": params[key], "case_insensitive": True}}})
     if params.get("date_from") or params.get("date_to"):
         bounds = {}
         if params.get("date_from"):
@@ -287,7 +289,7 @@ def build_suggest_query(params):
     aggs = {}
     for name, field in SUGGEST_AGG_FIELDS:
         aggs["prefix_" + name] = {
-            "filter": {"prefix": {field: q.lower()}},
+            "filter": {"prefix": {field: {"value": q, "case_insensitive": True}}},
             "aggs": {"values": {"terms": {"field": field, "size": 3}}},
         }
 

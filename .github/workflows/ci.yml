@@ -55,6 +55,18 @@ jobs:
           test -f deploy/nginx.conf.template
           test -f kibana/saved_objects/elk-dashboard.ndjson
           test -f kibana/import_dashboard.sh
+          test -f elasticsearch/templates/sb-logs-catchall.json
+          test -f scripts/repair_sb_logs_log_type_index.py
+          grep -q '"type":"visualization"' kibana/saved_objects/elk-dashboard.ndjson
+          grep -q 'sortField' kibana/saved_objects/elk-dashboard.ndjson
+          grep -q 'aggregate' kibana/saved_objects/elk-dashboard.ndjson
+          grep -q 'elasticsearch/load_templates.sh' scripts/deploy.sh
+          grep -q 'repair_sb_logs_log_type_index.py' scripts/deploy.sh
+          grep -q 'setup_data_view.sh' kibana/import_dashboard.sh
+          grep -q 'KIBANA_ENCRYPTION_KEY' docker-compose.yml
+          grep -q 'KIBANA_ENCRYPTION_KEY' .env.example
+          grep -q 'XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY' docker-compose.yml
+          grep -q 'sb-logs-catchall' elasticsearch/templates/sb-logs-catchall.json
           grep -q 'APIFlask' app/app.py
           grep -q 'VALIDATION_ERROR_STATUS_CODE' app/app.py
           grep -q 'ERROR_SCHEMA' app/app.py
