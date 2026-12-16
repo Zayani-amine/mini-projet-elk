@@ -14,7 +14,7 @@ Le guide ci-dessous explique les données réellement produites par le dépôt, 
 | Elasticsearch | recherche plein texte, agrégations KPI, suggestions | http://localhost:9200 |
 | Kibana | tableau de bord Smart Building IoT | http://localhost:5601 |
 | Logstash | lecture des fichiers, validation, enrichissement, indexation | interne |
-| Redis | cache des suggestions et des KPI | interne |
+| Redis | cache des suggestions, des KPI et de la recherche | interne |
 | MongoDB | métadonnées de fichiers, historique de recherche, seuils | localhost:27018 |
 | Nginx | proxy optionnel | http://localhost:8088 |
 
@@ -136,7 +136,7 @@ La base `elk_logs` contient trois collections.
 
 `files` exige `original_name`, `stored_name`, `log_type`, `format`, `size_bytes`, `sha256`, `status`, `logs_count`, `uploaded_at` et `updated_at`. Le statut peut valoir `uploaded`, `validated`, `rejected`, `ingesting`, `indexed` ou `failed`. Le champ `sha256` est unique, ce qui évite les doublons. La taille maximale est de 104857600 octets.
 
-`searches` conserve `created_at`, `query`, `filters`, `sort`, `page`, `results_count`, `took_ms` et `cache_hit`. Les filtres couvrent `log_types`, `severity`, `zone`, `entity_id`, `date_from` et `date_to`. Un index TTL supprime les entrées après 90 jours.
+`searches` conserve `created_at`, `query`, `filters`, `sort`, `page`, `results_count`, `took_ms` et `cache_hit`. Les filtres couvrent `log_types`, `severity`, `zone`, `entity_id`, `date_from` et `date_to`. Un index TTL supprime les entrées après 90 jours. Un hit du cache Redis enregistre quand même une nouvelle recherche avec `cache_hit: true` et un nouveau `history_id`.
 
 `thresholds` contient `measure`, `zone`, `operator`, `critical_value`, `unit`, `enabled` et `updated_at`, avec une valeur warning optionnelle. L'index unique porte sur la paire `measure` et `zone`.
 
@@ -150,6 +150,7 @@ Les clés sont construites avec `make_key(prefix, payload)` : un SHA-1 du JSON t
 
 | Usage | Préfixe | TTL |
 | --- | --- | --- |
+| Recherche | `elk:search:v1:` | 60 secondes |
 | Suggestions | `elk:suggest:v1:` | 30 secondes |
 | Température | `elk:kpi:v3:<period>:temperature_avg` | 60 secondes |
 | Alertes critiques | `elk:kpi:v3:<period>:critical_alerts_24h` | 60 secondes |
@@ -157,15 +158,17 @@ Les clés sont construites avec `make_key(prefix, payload)` : un SHA-1 du JSON t
 | Occupation | `elk:kpi:v3:<period>:occupancy_rate` | 60 secondes |
 | Maintenance | `elk:kpi:v3:maintenance_forecast` | 300 secondes |
 
-Le champ `cache_hit` de la réponse `/api/v1/stats` indique quels KPI proviennent du cache. Le badge du tableau de bord affiche le nombre de KPI servis depuis Redis sur cinq.
+Le champ `cache_hit` de la réponse `/api/v1/stats` indique quels KPI proviennent du cache. Le badge du tableau de bord affiche le nombre de KPI servis depuis Redis sur cinq. La réponse `/api/v1/search` expose le même champ : `false` après un appel Elasticsearch, `true` lorsque le résultat complet provient de la clé `elk:search:v1:`.
 
 ## 8. API et recherche
 
-L'application expose une API REST version `1.1.0` sous `/api/v1` et une documentation Swagger sur `/docs`.
+L'application expose une API REST version `1.2.0` sous `/api/v1` et une documentation Swagger sur `/docs`.
 
 | Route | Rôle |
 | --- | --- |
 | `GET /health` | healthcheck du service web |
+| `GET /health/ready` | vérification des dépendances Elasticsearch, MongoDB et Redis |
+| `GET /metrics` | métriques Prometheus de l'application |
 | `GET /api/v1/search` | recherche paginée dans les logs |
 | `GET /api/v1/suggest` | suggestions pour la barre de recherche |
 | `GET /api/v1/history` | historique des recherches |
@@ -182,7 +185,7 @@ La requête Elasticsearch combine deux niveaux :
 - une correspondance exacte avec boost, notamment sur `entity_id^5`, `message.keyword^4`, `message^3`, `zone^2` et `severity^2` ;
 - une correspondance floue avec `fuzziness=AUTO`, `prefix_length=1` et `max_expansions=50`.
 
-Chaque recherche est enregistrée dans MongoDB. Les suggestions ne sont pas historisées et nécessitent au moins deux caractères. Le front-end déclenche les suggestions après 250 ms, annule la requête précédente et permet une navigation au clavier.
+Chaque recherche est enregistrée dans MongoDB et le résultat Elasticsearch est mis en cache 60 secondes dans Redis (`elk:search:v1:*`), sans bloquer la requête si Redis est indisponible. Les suggestions ne sont pas historisées, disposent d'un cache de 30 secondes et nécessitent au moins deux caractères. Le front-end déclenche les suggestions après 250 ms, annule la requête précédente et permet une navigation au clavier.
 
 ## 9. Tableau de bord et explication des données
 
@@ -243,4 +246,4 @@ La documentation Swagger est disponible sur `/docs`. Les contrôles automatisés
 
 ## 11. Limites et améliorations possibles
 
-Le jeu de données est synthétique et reproductible ; il ne représente pas un bâtiment réel. Le motif d'index `logs-*` utilisé par la pipeline générée diffère du motif `sb-logs-*` des templates, mais la recherche couvre les deux. Les seuils de maintenance et d'occupation sont appliqués à l'ingestion plutôt que modifiés dynamiquement depuis MongoDB. Enfin, le cache Redis peut retarder de quelques secondes la visibilité d'une donnée fraîchement indexée, notamment pour l'énergie dont le TTL est de 10 secondes.
+Le jeu de données est synthétique et reproductible ; il ne représente pas un bâtiment réel. Le motif d'index `logs-*` utilisé par la pipeline générée diffère du motif `sb-logs-*` des templates, mais la recherche couvre les deux. Les seuils de maintenance et d'occupation sont appliqués à l'ingestion plutôt que modifiés dynamiquement depuis MongoDB. Enfin, le cache Redis peut retarder la visibilité d'une donnée fraîchement indexée : 10 secondes pour l'énergie, 60 secondes pour la recherche et les KPI température, alertes ou occupation.

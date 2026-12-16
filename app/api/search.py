@@ -47,7 +47,7 @@ def _pagination(args):
 @api_v1_search.doc(
     summary="Rechercher des logs",
     tags=["Recherche"],
-    description="Interroge sb-logs-*,logs-* et enregistre la recherche dans MongoDB.",
+    description="Interroge sb-logs-*,logs-* (cache Redis 60 s) et enregistre la recherche dans MongoDB.",
     responses={
         200: SUCCESS_JSON,
         400: ERROR_RESPONSE,
@@ -60,12 +60,30 @@ def search(query_data):
     except SearchValidationError as exc:
         return error_response("INVALID_SEARCH_PARAMS", str(exc), 400)
 
+    key = make_key(
+        "elk:search:v1",
+        {
+            "q": params["q"].lower(),
+            "log_type": params["log_type"],
+            "source_file_id": params["source_file_id"],
+            "severity": params["severity"],
+            "zone": params["zone"],
+            "entity_id": params["entity_id"],
+            "date_from": params["date_from"],
+            "date_to": params["date_to"],
+            "page": params["page"],
+            "size": params["size"],
+            "sort": params["sort"],
+        },
+    )
+
     try:
-        result = search_logs(params)
+        result, cache_hit = cached_value(key, 60, lambda: search_logs(params))
     except SearchBackendError as exc:
         return error_response("ELASTICSEARCH_UNAVAILABLE", str(exc), 503)
 
-    document = build_history_document(params, result)
+    result = dict(result)
+    document = build_history_document(params, result, cache_hit=cache_hit)
     try:
         history_id = record_search(document)
     except (PyMongoError, RuntimeError) as exc:
@@ -76,6 +94,7 @@ def search(query_data):
         )
 
     result["history_id"] = history_id
+    result["cache_hit"] = cache_hit
     return jsonify(result), 200
 
 

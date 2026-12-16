@@ -5,6 +5,7 @@ on:
     branches: [main, "sprint-*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -220,6 +221,50 @@ jobs:
           grep -q 'elk-smart-building' monitoring/grafana/dashboards/02-smart-building.json
           grep -q 'elk-alerting' monitoring/grafana/dashboards/03-alerting.json
           python scripts/check_observability.py
+          test -f requirements-dev.txt
+          grep -q '^pytest==8.3.4$' requirements-dev.txt
+          grep -q '^-r requirements.txt$' requirements-dev.txt
+          test -f .dockerignore
+          grep -q '^\.env$' .dockerignore
+          grep -q '^app/tests/$' .dockerignore
+          test -f app/tests/conftest.py
+          test -f app/tests/test_alerts.py
+          test -f app/tests/test_cache.py
+          test -f app/tests/test_dashboard.py
+          test -f app/tests/test_generate_logs.py
+          test -f app/tests/test_health_errors.py
+          test -f app/tests/test_observability.py
+          test -f app/tests/test_search.py
+          test -f app/tests/test_upload.py
+          test ! -f app/tests/.gitkeep
+          grep -q 'argparse' scripts/build_sprint_pdf.py
+          grep -q 'SimpleDocTemplate' scripts/build_sprint_pdf.py
+          grep -q 'def build_history_document(params, result, cache_hit=False)' app/services/elasticsearch_search.py
+          grep -q '"cache_hit": bool(cache_hit)' app/services/elasticsearch_search.py
+          grep -q 'cached_value(key, 60' app/api/search.py
+          grep -q 'elk:search:v1' app/api/search.py
+          grep -q 'cache_hit' app/api/search.py
+          grep -q 'cache Redis 60 s' app/api/search.py
+          test -f docs/sprints/sprint-06-livraison.pdf
+          test -s docs/sprints/sprint-06-livraison.pdf
+          grep -q 'ELK-35' README.md
+          grep -q 'ELK-36' README.md
+          grep -q 'suite pytest hors ligne' README.md
+          grep -q 'python -m pytest -q' README.md
+          grep -q 'cache Redis de 60 s' README.md
+          grep -q 'elk:search:v1' docs/guide_elk_donnees_logstash_recherche_redis_mongo.md
+          grep -q 'pip install -r requirements-dev.txt' .github/workflows/ci.yml
+          grep -q 'python -m pytest -q' .github/workflows/ci.yml
+          grep -q 'docker-build:' .github/workflows/ci.yml
+          grep -q '^  workflow_dispatch:$' .github/workflows/ci.yml
+          grep -q '^  deploy:$' .github/workflows/ci.yml
+          grep -q '^    runs-on: \[self-hosted, linux, elk-deploy\]$' .github/workflows/ci.yml
+          grep -q 'needs: \[static-checks, tests, compose-check, docker-build\]' .github/workflows/ci.yml
+          grep -q 'vars.DEPLOY_ENABLED' .github/workflows/ci.yml
+          grep -q 'vars.DEPLOY_OBSERVABILITY' .github/workflows/ci.yml
+          grep -q '^          clean: false$' .github/workflows/ci.yml
+          grep -q 'require_command curl' scripts/deploy.sh
+          grep -q '/health/ready' scripts/deploy.sh
       - run: |
           set -euo pipefail
           python scripts/generate_logs.py --sensors 20 --hours 1 --seed 0 --format json --out /tmp/elk-ci-logs
@@ -231,3 +276,59 @@ jobs:
       - uses: actions/checkout@v7
       - run: cp .env.example .env
       - run: docker compose config --quiet
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements-dev.txt
+      - name: Run pytest suite
+        run: python -m pytest -q
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build webapp image
+        run: docker build --tag elk-webapp:ci .
+      - name: Smoke test built image
+        run: |
+          docker run --rm \
+            -e ENABLE_STATUS_POLLER=0 \
+            -e ENABLE_METRICS_REFRESHER=0 \
+            elk-webapp:ci \
+            python -c "from app.app import create_app; app = create_app(); client = app.test_client(); response = client.get('/health'); assert response.status_code == 200; assert response.get_json()['status'] == 'healthy'; print('DOCKER_IMAGE_OK')"
+
+  deploy:
+    needs: [static-checks, tests, compose-check, docker-build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, linux, elk-deploy]
+    environment: production
+    timeout-minutes: 30
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          clean: false
+      - name: Deploy Docker stack
+        env:
+          DEPLOY_OBSERVABILITY: ${{ vars.DEPLOY_OBSERVABILITY || '0' }}
+        run: ./scripts/deploy.sh
+      - name: Smoke test deployed stack
+        run: |
+          set -euo pipefail
+          if [ -f .env ]; then
+            set -a
+            . ./.env
+            set +a
+          fi
+          port="${WEBAPP_PORT:-5000}"
+          curl -fsS "http://127.0.0.1:${port}/health"
+          curl -fsS "http://127.0.0.1:${port}/health/ready"
