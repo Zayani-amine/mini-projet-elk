@@ -1,0 +1,19 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: noop
+  group_by: ["alertname", "zone"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+inhibit_rules:
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity="warning"
+    equal: ["alertname", "zone"]
+
+receivers:
+  - name: noop

@@ -1,4 +1,5 @@
 from flask import jsonify
+from flask import g, has_request_context
 
 ERROR_CODES = {
     400: "BAD_REQUEST",
@@ -37,6 +38,16 @@ ERROR_RESPONSE = {
 
 def error_payload(code, message, status, detail=None):
     error = {"code": code, "message": message, "status": status}
+    if has_request_context():
+        trace_id = getattr(g, "trace_id", None)
+        if trace_id:
+            if isinstance(detail, dict):
+                detail = dict(detail)
+            elif detail is None:
+                detail = {}
+            else:
+                detail = {"info": detail}
+            detail.setdefault("trace_id", trace_id)
     if detail:
         error["detail"] = detail
     return {"error": error}

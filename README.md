@@ -23,7 +23,7 @@ Les PDF de sprint 1 utilisent un décalage de -6 (leur `ELK-7` correspond à `EL
 | 2 | S3-S4 | ELK-13 à ELK-18 `[T07]`-`[T12]` | Terminé (socle, Faker, templates, CI GitHub Actions) |
 | 3 | S5-S6 | ELK-19 à ELK-24 `[T13]`-`[T18]` | Terminé (upload, ingestion, recherche, API) |
 | 4 | S7-S8 | ELK-25 à ELK-31 `[T19]`-`[T25]` | Terminé (frontend Bootstrap 5, KPIs, export CSV, cache Redis, Kibana) |
-| 5 | S9-S10 | ELK-32 à ELK-34 `[T26]`-`[T28]` | À venir (observabilité) |
+| 5 | S9-S10 | ELK-32 à ELK-34 `[T26]`-`[T28]` | Terminé (observabilité : `/health`, `/metrics`, Prometheus, Grafana, revue n°3) |
 | 6 | S11-S12 | ELK-35, ELK-36 `[T29]`-`[T30]`* | À venir (tests, CI/CD, livraison) |
 
 \* Numérotation Sprint 6 déduite du décalage Jira ; à confirmer.
@@ -76,7 +76,10 @@ data/
   generated/            logs générés (non versionnés)
 docs/                   PDFs S1/S2, diagrammes, maquettes, dossier technique
 docs/sprints/           un PDF par sprint (S1 à S6)
-monitoring/             Prometheus et Grafana (ELK-33, ELK-34)
+monitoring/             Prometheus, Alertmanager et Grafana (ELK-33, ELK-34)
+  prometheus/           prometheus.yml (scrape webapp:5000/metrics) et alerts.yml (règles ELK-47/ELK-48)
+  alertmanager/         alertmanager.yml (récepteur noop, regroupement alertname/zone)
+  grafana/              provisioning (datasource Prometheus, provider) et 3 dashboards JSON
 .github/workflows/      GitHub Actions (ELK-18, ELK-35)
 ```
 
@@ -88,6 +91,7 @@ monitoring/             Prometheus et Grafana (ELK-33, ELK-34)
 - `docs/ELK S2 Architecture et Diagrammes.pdf` — C4, déploiement Docker, séquences (S2).
 - `docs/ELK_S2_Mapping_ES_MongoDB_Redis.pdf` — mappings ES, schémas MongoDB, clés Redis (S2).
 - `docs/schemas_README.md` — modes d'emploi des templates et du script MongoDB.
+- `docs/sprints/sprint-05-observabilite.pdf` — dossier technique Sprint 5 et revue n°3 : fonctionnement de l'observabilité et cas d'usage (ELK-32, ELK-33, ELK-34, ELK-47, ELK-48).
 
 ## Démarrage rapide
 
@@ -120,11 +124,27 @@ curl localhost:5000/docs
 curl localhost:5000/openapi.json
 ```
 
-La documentation interactive Swagger UI est disponible sur `http://localhost:5000/docs` et la spécification OpenAPI sur `http://localhost:5000/openapi.json` (ELK-24). Toutes les routes de l'API sont documentées et exécutables depuis Swagger. Les erreurs suivent un format JSON unique (BNF4) : `{"error":{"code":"...","message":"...","status":400,"detail":{}}}`. Les erreurs APIFlask et Werkzeug (400, 404, 405, 413, 415, 500, 503) passent par le même processeur d'erreur.
+La documentation interactive Swagger UI est disponible sur `http://localhost:5000/docs` et la spécification OpenAPI sur `http://localhost:5000/openapi.json` (ELK-24). Toutes les routes de l'API sont documentées et exécutables depuis Swagger. Les erreurs suivent un format JSON unique (BNF4) : `{"error":{"code":"...","message":"...","status":400,"detail":{}}}`. Les erreurs APIFlask et Werkzeug (400, 404, 405, 413, 415, 500, 503) passent par le même processeur d'erreur ; `detail.trace_id` reprend l'identifiant de corrélation de la requête.
+
+### Observabilité (Sprint 5 : ELK-32, ELK-33, ELK-34, ELK-47, ELK-48)
+
+- **ELK-32 — journalisation JSON et corrélation.** Chaque requête reçoit un `trace_id` (en-tête `X-Trace-Id` accepté ou UUID généré), renvoyé dans l'en-tête de réponse, dans les réponses JSON de `/health`, `/health/ready` et dans `detail.trace_id` des erreurs BNF4. Les logs applicatifs et d'accès sortent en JSON sur stdout (`ts`, `level`, `logger`, `trace_id`, `method`, `path`, `endpoint`, `status`, `duration_ms`, `remote_addr`). `GET /health` est une sonde de liveness rapide (200, sans entrée/sortie) ; `GET /health/ready` vérifie Elasticsearch, MongoDB et Redis en parallèle avec un délai maximal de 1 s par dépendance et répond 200 `healthy` ou 503 `degraded` avec le détail `checks`.
+- **ELK-33 — métriques Prometheus.** `GET /metrics` expose le format texte Prometheus (`prometheus-client`). Compteur et histogramme HTTP : `elk_http_requests_total{method,endpoint,status}`, `elk_http_request_duration_seconds_bucket{method,endpoint,le}`. Jauges métier alimentées par un rafraîchissement périodique Elasticsearch (thread daemon, 30 s par défaut, fenêtre 15 min) : `elk_temperature_max_celsius{zone}`, `elk_temperature_avg_celsius{zone}`, `elk_co2_max_ppm{zone}`, `elk_energy_overconsumption{zone}`, `elk_energy_max_kwh{zone}`, `elk_critical_alerts_window{zone}`. Jauges techniques : `elk_app_info`, `elk_dependency_up{service}`, `elk_metrics_refresh_success`, `elk_metrics_last_refresh_timestamp_seconds`. Le scrape `/metrics` ne déclenche aucune requête Elasticsearch.
+- **ELK-34 — pile Prometheus, Alertmanager et Grafana.** Trois services Docker Compose optionnels derrière le profil `observability` (le socle à 6 services reste inchangé) :
+
+  ```bash
+  docker compose --profile observability up -d
+  # ou : DEPLOY_OBSERVABILITY=1 ./scripts/deploy.sh
+  ```
+
+  Prometheus (`http://localhost:9090`) scrape `webapp:5000/metrics` toutes les 15 s et évalue `monitoring/prometheus/alerts.yml`. Alertmanager (`http://localhost:9093`) reçoit les alertes avec un récepteur `noop` (regroupement `alertname` et `zone`) : la notification externe est volontairement désactivée pour ne versionner aucun secret SMTP. Grafana (`http://localhost:3000`, `admin` / `GRAFANA_ADMIN_PASSWORD`) provisionne la datasource Prometheus et 3 dashboards : `01-api-health.json` (API et santé), `02-smart-building.json` (température, CO2, énergie, alertes par zone), `03-alerting.json` (alertes en cours, règles, dépendances). La page `http://localhost:5000/observability` synthétise `/health/ready` et les jauges clés.
+- **ELK-47 (US11).** `GET /health/ready`, `GET /metrics` et la page `/observability` permettent de consulter l'état du service, des dépendances et les métriques Prometheus.
+- **ELK-48 (US12).** Règles Prometheus : `TemperatureCritique` (`elk_temperature_max_celsius > 30`), `Co2Critique` (`elk_co2_max_ppm > 1200`) et `SurconsommationEnergie` (`elk_energy_overconsumption > 0`) avec `ticket: ELK-48`. Règles techniques : `DependanceIndisponible` (`elk_dependency_up == 0`) et `MetriquesPerimees` (jauges non rafraîchies depuis plus de 180 s).
+- **Test E2E.** `python3 scripts/e2e_smoke.py` vérifie `/health`, la propagation `X-Trace-Id`, `/health/ready`, dépose un fichier `capteurs` frais (température Z1 = 35 °C, CO2 Z2 = 1400 ppm), attend l'indexation Elasticsearch puis le rafraîchissement des jauges `/metrics`, et, si la pile d'observabilité tourne, les cibles Prometheus, les 5 règles, les alertes `TemperatureCritique` et `Co2Critique` à l'état `firing`, leur réception par Alertmanager et les 3 dashboards Grafana. Options : `--skip-observability` (socle seul), `--skip-alerts`, `--metrics-timeout`, `--alert-timeout`.
 
 Le endpoint `POST /api/v1/upload` valide le format, détecte le type de log, copie le fichier dans `data/inbox/uploads/` avec le statut `ingesting`, puis un polleur Flask interroge Elasticsearch par `source_file_id` pour passer le document à `indexed` dès que `logs_count` événements sont présents (ELK-21). Le endpoint `GET /api/v1/files/<file_id>` retourne les métadonnées, l'aperçu des 10 premières lignes (ELK-20) et le statut d'indexation. Le endpoint `GET /api/v1/search` interroge `sb-logs-*,logs-*` avec `q`, `log_type`, `from`, `to`, `source_file_id`, `severity`, `zone`, `entity_id`, `page`, `size` et `sort` (ELK-23) ; chaque requête est tracée dans la collection Mongo `searches` et consultable via `GET /api/v1/history`. L'endpoint `GET /api/v1/suggest` propose des valeurs réelles issues d'Elasticsearch pendant la saisie, avec repli flou `fuzziness: AUTO`, cache Redis de 30 s et aucune écriture dans l'historique.
 
-Ports exposés : `5000` (Flask), `9200` (Elasticsearch), `5601` (Kibana), `${MONGODB_PORT:-27017}` (MongoDB sur `127.0.0.1` uniquement). Redis et Logstash restent internes au réseau Docker.
+Ports exposés : `5000` (Flask), `9200` (Elasticsearch), `5601` (Kibana), `${MONGODB_PORT:-27017}` (MongoDB sur `127.0.0.1` uniquement). Avec le profil `observability` : `9090` (Prometheus), `9093` (Alertmanager) et `3000` (Grafana). Redis et Logstash restent internes au réseau Docker.
 
 - Kibana : `http://localhost:5601`
 - Interface web : `http://localhost:5000`
@@ -185,7 +205,7 @@ Les 7 étapes à exécuter depuis Swagger UI (`http://localhost:5000/docs`) :
 6. `GET /api/v1/files/not-an-object-id` : réponse `400` au format BNF4.
 7. `POST /api/v1/upload` avec un fichier de 101 Mo : réponse `413` au format BNF4.
 
-La page Swagger doit afficher la bannière verte `ELK API v1.1.0` ; si l'ancienne page reste affichée, ouvrir `http://localhost:5000/docs?v=10` ou vider le cache du navigateur. Les réponses `/docs` et `/openapi.json` sont désormais envoyées avec `Cache-Control: no-store`.
+La page Swagger doit afficher la bannière verte `ELK API v1.2.0` ; si l'ancienne page reste affichée, ouvrir `http://localhost:5000/docs?v=10` ou vider le cache du navigateur. Les réponses `/docs` et `/openapi.json` sont désormais envoyées avec `Cache-Control: no-store`.
 
 Vérification rapide en ligne de commande :
 

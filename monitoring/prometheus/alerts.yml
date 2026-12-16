@@ -1,0 +1,52 @@
+groups:
+  - name: elk-sprint5
+    interval: 15s
+    rules:
+      - alert: TemperatureCritique
+        expr: max by (zone) (elk_temperature_max_celsius) > 30
+        for: 30s
+        labels:
+          severity: critical
+          ticket: ELK-48
+          theme: temperature
+        annotations:
+          summary: "Température critique en zone {{ $labels.zone }}"
+          description: "La température maximale de la zone {{ $labels.zone }} est de {{ $value }} °C (seuil 30 °C)."
+      - alert: Co2Critique
+        expr: max by (zone) (elk_co2_max_ppm) > 1200
+        for: 30s
+        labels:
+          severity: critical
+          ticket: ELK-48
+          theme: co2
+        annotations:
+          summary: "CO2 critique en zone {{ $labels.zone }}"
+          description: "Le CO2 maximal de la zone {{ $labels.zone }} est de {{ $value }} ppm (seuil 1200 ppm)."
+      - alert: SurconsommationEnergie
+        expr: max by (zone) (elk_energy_overconsumption) > 0
+        for: 30s
+        labels:
+          severity: warning
+          ticket: ELK-48
+          theme: energie
+        annotations:
+          summary: "Surconsommation énergétique en zone {{ $labels.zone }}"
+          description: "{{ $value }} relevé(s) énergie au-dessus du seuil pour la zone {{ $labels.zone }}."
+      - alert: DependanceIndisponible
+        expr: elk_dependency_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          ticket: ELK-47
+        annotations:
+          summary: "Dépendance indisponible : {{ $labels.service }}"
+          description: "Le contrôle de santé de {{ $labels.service }} échoue depuis 30 s."
+      - alert: MetriquesPerimees
+        expr: time() - elk_metrics_last_refresh_timestamp_seconds > 180
+        for: 1m
+        labels:
+          severity: warning
+          ticket: ELK-47
+        annotations:
+          summary: "Jauges Elasticsearch périmées"
+          description: "Le dernier rafraîchissement des jauges date de plus de 180 s."

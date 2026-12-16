@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Observabilité{% endblock %}
+{% block content %}
+<div id="observability-page" class="sb-page-heading sb-page-heading-split mb-3">
+  <div class="sb-page-heading-copy">
+    <p class="sb-eyebrow">Exploitation</p>
+    <h1>Observabilité</h1>
+    <p id="observability-subtitle" class="sb-page-subtitle">Santé du service, dépendances et métriques Prometheus.</p>
+  </div>
+  <div class="sb-page-heading-actions">
+    <button id="observability-refresh" type="button" class="btn btn-sm btn-primary">Actualiser</button>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ prometheus_url }}" target="_blank" rel="noopener">Prometheus<span class="visually-hidden"> (ouvre un nouvel onglet)</span></a>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ grafana_url }}" target="_blank" rel="noopener">Grafana<span class="visually-hidden"> (ouvre un nouvel onglet)</span></a>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ alertmanager_url }}" target="_blank" rel="noopener">Alertmanager<span class="visually-hidden"> (ouvre un nouvel onglet)</span></a>
+  </div>
+</div>
+
+<div id="observability-error" class="alert alert-danger d-none" role="alert">
+  <strong>Impossible de charger l'observabilité.</strong>
+  <span id="observability-error-message"></span>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-4">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="sb-kpi-top">
+          <div class="sb-kpi-label sb-kpi-label-green">État du service</div>
+          <span class="sb-kpi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 16 0"></path><path d="M12 12v6"></path><path d="M6 20h12"></path></svg>
+          </span>
+        </div>
+        <div id="observability-health-status" class="kpi-value" role="status" aria-live="polite">Chargement…</div>
+        <div id="observability-health-trace" class="sb-kpi-detail">Trace : en attente</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-8">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="sb-kpi-top">
+          <div class="sb-kpi-label sb-kpi-label-blue">Dépendances</div>
+        </div>
+        <div class="row g-2">
+          <div class="col-12 col-sm-4">
+            <div class="border rounded p-2">
+              <div class="small text-muted">Elasticsearch</div>
+              <div id="observability-dep-elasticsearch" class="fw-semibold" data-dep="elasticsearch">En attente</div>
+            </div>
+          </div>
+          <div class="col-12 col-sm-4">
+            <div class="border rounded p-2">
+              <div class="small text-muted">MongoDB</div>
+              <div id="observability-dep-mongodb" class="fw-semibold" data-dep="mongodb">En attente</div>
+            </div>
+          </div>
+          <div class="col-12 col-sm-4">
+            <div class="border rounded p-2">
+              <div class="small text-muted">Redis</div>
+              <div id="observability-dep-redis" class="fw-semibold" data-dep="redis">En attente</div>
+            </div>
+          </div>
+        </div>
+        <div class="sb-kpi-detail mt-2">Contrôle readiness : <code>GET /health/ready</code> (délai maximal 1 s par dépendance).</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-4">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="sb-kpi-top">
+          <div class="sb-kpi-label sb-kpi-label-danger">Température max par zone</div>
+        </div>
+        <ul id="observability-metrics-temperature" class="list-unstyled mb-0 small" aria-live="polite"></ul>
+        <div class="sb-kpi-detail mt-2">Seuil d'alerte ELK-48 : 30 °C.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-4">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="sb-kpi-top">
+          <div class="sb-kpi-label sb-kpi-label-warning">CO2 max par zone</div>
+        </div>
+        <ul id="observability-metrics-co2" class="list-unstyled mb-0 small" aria-live="polite"></ul>
+        <div class="sb-kpi-detail mt-2">Seuil d'alerte ELK-48 : 1200 ppm.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-4">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="sb-kpi-top">
+          <div class="sb-kpi-label sb-kpi-label-green">Surconsommation énergie</div>
+        </div>
+        <ul id="observability-metrics-energy" class="list-unstyled mb-0 small" aria-live="polite"></ul>
+        <div class="sb-kpi-detail mt-2">Relevés au-dessus du seuil de 100 kWh par zone.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-6">
+    <div class="card h-100">
+      <div class="card-header chart-card-header">Métriques HTTP</div>
+      <div class="card-body">
+        <dl id="observability-metrics-summary" class="row mb-0 small">
+          <dt class="col-7">Requêtes HTTP cumulées</dt>
+          <dd class="col-5 text-end" data-summary="requests">En attente</dd>
+          <dt class="col-7">Réponses 5xx</dt>
+          <dd class="col-5 text-end" data-summary="errors">En attente</dd>
+          <dt class="col-7">Dernier rafraîchissement des jauges</dt>
+          <dd class="col-5 text-end" data-summary="refresh">En attente</dd>
+          <dt class="col-7">Rafraîchissement Elasticsearch</dt>
+          <dd class="col-5 text-end" data-summary="success">En attente</dd>
+        </dl>
+        <div class="sb-kpi-detail mt-2">Source : <code>GET /metrics</code> au format texte Prometheus. Jauges Elasticsearch actualisées toutes les 30 s sur une fenêtre de 15 min.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="card h-100">
+      <div class="card-header chart-card-header">Réponse /health/ready</div>
+      <div class="card-body">
+        <pre id="observability-health-raw" class="small mb-0" tabindex="0" aria-label="Réponse JSON de health ready">En attente</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card sb-period-card mb-3">
+  <div class="card-body">
+    <p class="mb-1 small">Journal JSON avec <code>trace_id</code> : chaque requête renvoie l'en-tête <code>X-Trace-Id</code> et les erreurs BNF4 incluent <code>detail.trace_id</code>.</p>
+    <p class="mb-0 small">Tableaux de bord Grafana provisionnés : API et santé, Smart Building, Alertes (<code>monitoring/grafana/dashboards</code>).</p>
+  </div>
+</div>
+{% endblock %}
