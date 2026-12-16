@@ -2,6 +2,9 @@
   "index_patterns": ["sb-logs-*"],
   "priority": 100,
   "version": 1,
+  "_meta": {
+    "description": "sb-logs-catchall"
+  },
   "template": {
     "settings": {
       "number_of_shards": 1,
