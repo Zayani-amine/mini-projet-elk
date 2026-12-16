@@ -5,6 +5,7 @@ on:
     branches: [main, "sprint-*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -255,6 +256,15 @@ jobs:
           grep -q 'pip install -r requirements-dev.txt' .github/workflows/ci.yml
           grep -q 'python -m pytest -q' .github/workflows/ci.yml
           grep -q 'docker-build:' .github/workflows/ci.yml
+          grep -q '^  workflow_dispatch:$' .github/workflows/ci.yml
+          grep -q '^  deploy:$' .github/workflows/ci.yml
+          grep -q '^    runs-on: \[self-hosted, linux, elk-deploy\]$' .github/workflows/ci.yml
+          grep -q 'needs: \[static-checks, tests, compose-check, docker-build\]' .github/workflows/ci.yml
+          grep -q 'vars.DEPLOY_ENABLED' .github/workflows/ci.yml
+          grep -q 'vars.DEPLOY_OBSERVABILITY' .github/workflows/ci.yml
+          grep -q '^          clean: false$' .github/workflows/ci.yml
+          grep -q 'require_command curl' scripts/deploy.sh
+          grep -q '/health/ready' scripts/deploy.sh
       - run: |
           set -euo pipefail
           python scripts/generate_logs.py --sensors 20 --hours 1 --seed 0 --format json --out /tmp/elk-ci-logs
@@ -293,3 +303,32 @@ jobs:
             -e ENABLE_METRICS_REFRESHER=0 \
             elk-webapp:ci \
             python -c "from app.app import create_app; app = create_app(); client = app.test_client(); response = client.get('/health'); assert response.status_code == 200; assert response.get_json()['status'] == 'healthy'; print('DOCKER_IMAGE_OK')"
+
+  deploy:
+    needs: [static-checks, tests, compose-check, docker-build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, linux, elk-deploy]
+    environment: production
+    timeout-minutes: 30
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          clean: false
+      - name: Deploy Docker stack
+        env:
+          DEPLOY_OBSERVABILITY: ${{ vars.DEPLOY_OBSERVABILITY || '0' }}
+        run: ./scripts/deploy.sh
+      - name: Smoke test deployed stack
+        run: |
+          set -euo pipefail
+          if [ -f .env ]; then
+            set -a
+            . ./.env
+            set +a
+          fi
+          port="${WEBAPP_PORT:-5000}"
+          curl -fsS "http://127.0.0.1:${port}/health"
+          curl -fsS "http://127.0.0.1:${port}/health/ready"

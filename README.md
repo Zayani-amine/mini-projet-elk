@@ -24,7 +24,7 @@ Les PDF de sprint 1 utilisent un décalage de -6 (leur `ELK-7` correspond à `EL
 | 3 | S5-S6 | ELK-19 à ELK-24 `[T13]`-`[T18]` | Terminé (upload, ingestion, recherche, API) |
 | 4 | S7-S8 | ELK-25 à ELK-31 `[T19]`-`[T25]` | Terminé (frontend Bootstrap 5, KPIs, export CSV, cache Redis, Kibana) |
 | 5 | S9-S10 | ELK-32 à ELK-34 `[T26]`-`[T28]` | Terminé (observabilité : `/health`, `/metrics`, Prometheus, Grafana, revue n°3) |
-| 6 | S11-S12 | ELK-35, ELK-36 `[T29]`-`[T30]`* | Terminé (tests pytest, CI/CD, livraison) |
+| 6 | S11-S12 | ELK-35, ELK-36 `[T29]`-`[T30]`* | Terminé (tests pytest, CI/CD, déploiement continu, livraison) |
 
 \* Numérotation Sprint 6 déduite du décalage Jira ; à confirmer.
 
@@ -82,7 +82,7 @@ monitoring/             Prometheus, Alertmanager et Grafana (ELK-33, ELK-34)
   prometheus/           prometheus.yml (scrape webapp:5000/metrics) et alerts.yml (règles ELK-47/ELK-48)
   alertmanager/         alertmanager.yml (récepteur noop, regroupement alertname/zone)
   grafana/              provisioning (datasource Prometheus, provider) et 3 dashboards JSON
-.github/workflows/      GitHub Actions : 4 jobs static-checks, tests, compose-check, docker-build (ELK-18, ELK-35, ELK-36)
+.github/workflows/      GitHub Actions : 4 jobs CI (static-checks, tests, compose-check, docker-build) + deploy (self-hosted, push main) (ELK-18, ELK-35, ELK-36)
 ```
 
 ## Documentation
@@ -94,7 +94,7 @@ monitoring/             Prometheus, Alertmanager et Grafana (ELK-33, ELK-34)
 - `docs/ELK_S2_Mapping_ES_MongoDB_Redis.pdf` — mappings ES, schémas MongoDB, clés Redis (S2).
 - `docs/schemas_README.md` — modes d'emploi des templates et du script MongoDB.
 - `docs/sprints/sprint-05-observabilite.pdf` — dossier technique Sprint 5 et revue n°3 : fonctionnement de l'observabilité et cas d'usage (ELK-32, ELK-33, ELK-34, ELK-47, ELK-48).
-- `docs/sprints/sprint-06-livraison.pdf` — dossier technique Sprint 6 : tests pytest hors ligne, cache Redis de la recherche, CI/CD à 4 jobs et livraison (ELK-35, ELK-36).
+- `docs/sprints/sprint-06-livraison.pdf` — dossier technique Sprint 6 : tests pytest hors ligne, cache Redis de la recherche, CI/CD à 4 jobs et déploiement continu (ELK-35, ELK-36).
 - `docs/guide_elk_donnees_logstash_recherche_redis_mongo.md` — guide des données, Logstash, recherche, cache Redis et MongoDB.
 
 ## Démarrage rapide
@@ -161,7 +161,19 @@ La documentation interactive Swagger UI est disponible sur `http://localhost:500
   docker run --rm -v "$PWD":/src -w /src python:3.11-slim sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
   ```
 
-- **ELK-36 — CI/CD et livraison.** Le workflow `.github/workflows/ci.yml` s'exécute sur chaque push vers `main` ou `sprint-*` et chaque PR vers `main`. Quatre jobs indépendants : `static-checks` (compilation, contrat OpenAPI, contrôles Kibana et observabilité, vérification des livrables et génération de logs), `tests` (`pytest`), `compose-check` (`docker compose config`) et `docker-build` (construction de l'image `elk-webapp:ci` puis smoke test `/health` dans le conteneur avec les threads de fond désactivés). Le dossier `docs/sprints/sprint-06-livraison.pdf` documente la stratégie de test, le cache et la chaîne de livraison.
+- **ELK-36 — CI/CD et livraison.** Le workflow `.github/workflows/ci.yml` s'exécute sur chaque push vers `main` ou `sprint-*`, chaque PR vers `main` et manuellement avec `workflow_dispatch`. Quatre jobs CI indépendants : `static-checks` (compilation, contrat OpenAPI, contrôles Kibana et observabilité, vérification des livrables et génération de logs), `tests` (`pytest`), `compose-check` (`docker compose config`) et `docker-build` (construction de l'image `elk-webapp:ci` puis smoke test `/health` dans le conteneur avec les threads de fond désactivés). Le dossier `docs/sprints/sprint-06-livraison.pdf` documente la stratégie de test, le cache et la chaîne de livraison.
+
+  ```yaml
+  deploy:
+    needs: [static-checks, tests, compose-check, docker-build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, linux, elk-deploy]
+    environment: production
+  ```
+
+  Le job `deploy` automatise le déploiement continu sur la machine cible après une fusion ou un push sur `main`, lorsque la variable de dépôt `DEPLOY_ENABLED=true` est définie et qu'un runner auto-hébergé avec les labels `self-hosted`, `linux` et `elk-deploy` est enregistré sur cette machine. Il attend les quatre jobs CI, récupère le dépôt sans nettoyer `.env` ni `data/` (`clean: false`), exécute `./scripts/deploy.sh` avec `DEPLOY_OBSERVABILITY` optionnel (`0` par défaut, `1` pour Prometheus/Alertmanager/Grafana), puis vérifie `/health` et `/health/ready`. Aucun secret n'est stocké dans GitHub Actions : `.env` et ses secrets aléatoires restent sur la machine cible, générés par `scripts/deploy.sh`. Sans runner ou sans variable, le job `deploy` est ignoré sans faire échouer la CI ; le déploiement manuel `./scripts/deploy.sh` reste disponible.
+
+  Installation unique du runner sur la machine de déploiement (Linux/WSL) : télécharger un runner GitHub Actions auto-hébergé dans un dossier dédié, exécuter `./config.sh --url https://github.com/Zayani-amine/mini-projet-elk --token <TOKEN> --labels elk-deploy` (les labels `self-hosted` et `linux` sont ajoutés automatiquement), l'installer comme service, vérifier que l'utilisateur du runner peut lancer `docker compose version`, `python3 --version` et `curl --version`, puis créer la variable de dépôt `DEPLOY_ENABLED=true`. Le prochain push sur `main` déclenche alors le déploiement automatique ; `DEPLOY_OBSERVABILITY=1` active aussi la pile d'observabilité. Pour un serveur distant par SSH, remplacer le runner auto-hébergé par un job sur `ubuntu-latest` avec les secrets de connexion.
 - **Cache Redis de la recherche.** `GET /api/v1/search` met en cache 60 s le résultat Elasticsearch dans Redis sous une clé `elk:search:v1:<sha1>` calculée à partir de la requête normalisée, des filtres, de la pagination et du tri. La réponse et le document d'historique exposent `cache_hit` (`false` après appel Elasticsearch, `true` lors d'un succès du cache) ; un hit Redis enregistre toujours une nouvelle recherche dans MongoDB avec un nouveau `history_id`. Une panne Redis est ignorée et la recherche repasse par Elasticsearch.
 
 Le endpoint `POST /api/v1/upload` valide le format, détecte le type de log, copie le fichier dans `data/inbox/uploads/` avec le statut `ingesting`, puis un polleur Flask interroge Elasticsearch par `source_file_id` pour passer le document à `indexed` dès que `logs_count` événements sont présents (ELK-21). Le endpoint `GET /api/v1/files/<file_id>` retourne les métadonnées, l'aperçu des 10 premières lignes (ELK-20) et le statut d'indexation. Le endpoint `GET /api/v1/search` interroge `sb-logs-*,logs-*` avec `q`, `log_type`, `from`, `to`, `source_file_id`, `severity`, `zone`, `entity_id`, `page`, `size` et `sort` (ELK-23) ; il met en cache 60 s le résultat Elasticsearch dans Redis (`cache Redis de 60 s`, clé `elk:search:v1:*`) et trace chaque requête dans `searches`, consultable via `GET /api/v1/history`. L'endpoint `GET /api/v1/suggest` propose des valeurs réelles issues d'Elasticsearch pendant la saisie, avec repli flou `fuzziness: AUTO`, cache Redis de 30 s et aucune écriture dans l'historique.

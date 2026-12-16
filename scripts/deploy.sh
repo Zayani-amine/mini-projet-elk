@@ -13,6 +13,7 @@ require_command() {
 
 require_command docker
 require_command python3
+require_command curl
 
 if ! docker compose version >/dev/null 2>&1; then
   echo "Docker Compose v2 (docker compose) is required." >&2
@@ -154,7 +155,22 @@ if [ "${DEPLOY_OBSERVABILITY:-0}" = "1" ]; then
   echo "Grafana:      http://localhost:${GRAFANA_PORT:-3000}"
 fi
 
+webapp_port="${WEBAPP_PORT:-5000}"
+ready=0
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${webapp_port}/health/ready" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+
+if [ "$ready" != "1" ]; then
+  echo "ERROR: webapp /health/ready did not return 200 in time." >&2
+  exit 1
+fi
+
 echo
 echo "Stack deployed."
 echo "Kibana: http://localhost:5601"
-echo "Flask:  http://localhost:5000/health"
+echo "Flask:  http://localhost:${webapp_port}/health"
