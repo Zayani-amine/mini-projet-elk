@@ -169,6 +169,57 @@ jobs:
           grep -qF 'kibana/setup_data_view.sh' scripts/deploy.sh
           grep -qF 'kibana/import_dashboard.sh' scripts/deploy.sh
           grep -qF 'docker compose --profile proxy restart proxy' scripts/deploy.sh
+          test -f app/services/observability.py
+          test -f app/templates/observability.html
+          test -f monitoring/prometheus/prometheus.yml
+          test -f monitoring/prometheus/alerts.yml
+          test -f monitoring/alertmanager/alertmanager.yml
+          test -f monitoring/grafana/provisioning/datasources/prometheus.yml
+          test -f monitoring/grafana/provisioning/dashboards/dashboards.yml
+          test "$(find monitoring/grafana/dashboards -name '*.json' | wc -l)" -eq 3
+          test -f scripts/check_observability.py
+          test -f scripts/e2e_smoke.py
+          grep -q 'prometheus-client==0.21.1' requirements.txt
+          grep -q 'PyYAML==6.0.2' requirements.txt
+          grep -q 'init_observability' app/app.py
+          grep -q '/health/ready' app/app.py
+          grep -q '"/metrics"' app/app.py
+          grep -q 'trace_id' app/services/observability.py
+          grep -q 'generate_latest' app/services/observability.py
+          grep -q 'elk_http_requests_total' app/services/observability.py
+          grep -q 'elk_temperature_max_celsius' app/services/observability.py
+          grep -q 'elk_co2_max_ppm' app/services/observability.py
+          grep -q 'elk_energy_overconsumption' app/services/observability.py
+          grep -q 'elk_dependency_up' app/services/observability.py
+          grep -q 'METRICS_REFRESH_SECONDS' app/services/observability.py
+          grep -q 'HEALTH_CHECK_TIMEOUT_SECONDS' app/services/observability.py
+          grep -q 'X-Trace-Id' app/services/observability.py
+          grep -q 'has_request_context' app/api/errors.py
+          grep -q 'initObservabilityPage' app/static/js/app.js
+          grep -q 'parsePrometheusText' app/static/js/app.js
+          grep -q 'observability-health-status' app/templates/observability.html
+          grep -q 'observability-metrics-temperature' app/templates/observability.html
+          grep -q 'href="/observability"' app/templates/base.html
+          grep -q 'profiles: \["observability"\]' docker-compose.yml
+          grep -q 'prom/prometheus' docker-compose.yml
+          grep -q 'prom/alertmanager' docker-compose.yml
+          grep -q 'grafana/grafana' docker-compose.yml
+          grep -q 'GRAFANA_ADMIN_PASSWORD' docker-compose.yml
+          grep -q 'GRAFANA_ADMIN_PASSWORD' .env.example
+          grep -q 'DEPLOY_OBSERVABILITY' scripts/deploy.sh
+          grep -qF 'max by (zone) (elk_temperature_max_celsius) > 30' monitoring/prometheus/alerts.yml
+          grep -qF 'max by (zone) (elk_co2_max_ppm) > 1200' monitoring/prometheus/alerts.yml
+          grep -qF 'max by (zone) (elk_energy_overconsumption) > 0' monitoring/prometheus/alerts.yml
+          grep -qF 'elk_dependency_up == 0' monitoring/prometheus/alerts.yml
+          grep -qF 'expr: time() - elk_metrics_last_refresh_timestamp_seconds > 180' monitoring/prometheus/alerts.yml
+          grep -q 'alertmanagers' monitoring/prometheus/prometheus.yml
+          grep -q 'webapp:5000' monitoring/prometheus/prometheus.yml
+          grep -q 'receiver: noop' monitoring/alertmanager/alertmanager.yml
+          grep -q 'uid: prometheus' monitoring/grafana/provisioning/datasources/prometheus.yml
+          grep -q 'elk-api-health' monitoring/grafana/dashboards/01-api-health.json
+          grep -q 'elk-smart-building' monitoring/grafana/dashboards/02-smart-building.json
+          grep -q 'elk-alerting' monitoring/grafana/dashboards/03-alerting.json
+          python scripts/check_observability.py
       - run: |
           set -euo pipefail
           python scripts/generate_logs.py --sensors 20 --hours 1 --seed 0 --format json --out /tmp/elk-ci-logs

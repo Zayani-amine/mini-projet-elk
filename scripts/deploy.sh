@@ -40,6 +40,7 @@ replacements = {
     "KIBANA_SYSTEM_PASSWORD": secrets.token_hex(16),
     "MONGO_INITDB_ROOT_PASSWORD": secrets.token_hex(16),
     "KIBANA_ENCRYPTION_KEY": secrets.token_hex(32),
+    "GRAFANA_ADMIN_PASSWORD": secrets.token_hex(16),
 }
 mongo_password = replacements["MONGO_INITDB_ROOT_PASSWORD"]
 replacements["MONGODB_URI"] = (
@@ -135,6 +136,22 @@ if docker compose ps --services --filter status=running | grep -qx proxy; then
     fi
     sleep 1
   done
+fi
+
+if [ "${DEPLOY_OBSERVABILITY:-0}" = "1" ]; then
+  echo "Starting observability profile (Prometheus, Alertmanager, Grafana)..."
+  docker compose --profile observability up -d
+  for _ in $(seq 1 30); do
+    healthy_count="$((docker compose --profile observability ps --format json || true) | grep -o '"Health":"healthy"' | wc -l)"
+    if [ "$healthy_count" -ge 3 ]; then
+      break
+    fi
+    sleep 2
+  done
+  docker compose --profile observability ps
+  echo "Prometheus:   http://localhost:${PROMETHEUS_PORT:-9090}"
+  echo "Alertmanager: http://localhost:${ALERTMANAGER_PORT:-9093}"
+  echo "Grafana:      http://localhost:${GRAFANA_PORT:-3000}"
 fi
 
 echo

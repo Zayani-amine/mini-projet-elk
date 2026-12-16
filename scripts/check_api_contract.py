@@ -4,16 +4,20 @@ import sys
 from datetime import datetime, timezone
 
 os.environ["ENABLE_STATUS_POLLER"] = "0"
+os.environ["ENABLE_METRICS_REFRESHER"] = "0"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.app import create_app
-from app.services import dashboard_stats
+from app.services import dashboard_stats, observability
 from app.services.elasticsearch_search import build_query, build_suggest_query
 
 app = create_app()
 required = {
     "/",
     "/health",
+    "/health/ready",
+    "/metrics",
+    "/observability",
     "/api/v1/upload",
     "/api/v1/files/{file_id}",
     "/api/v1/search",
@@ -38,6 +42,9 @@ if missing:
 expected_methods = {
     "/": {"get"},
     "/health": {"get"},
+    "/health/ready": {"get"},
+    "/metrics": {"get"},
+    "/observability": {"get"},
     "/api/v1/upload": {"post"},
     "/api/v1/files/{file_id}": {"get"},
     "/api/v1/search": {"get"},
@@ -96,7 +103,7 @@ for path in ("/docs", "/openapi.json"):
 docs_html = client.get("/docs").get_data(as_text=True)
 
 page_bodies = {}
-for path in ("/", "/upload", "/search", "/results"):
+for path in ("/", "/upload", "/search", "/results", "/observability"):
     response = client.get(path)
     body = response.get_data(as_text=True)
     page_bodies[path] = body
@@ -461,5 +468,126 @@ lowered_styles = styles.lower()
 for marker in ("backdrop-filter", "--elk-glass", "gradient(", "purple", ".brand-mark"):
     if marker in lowered_styles:
         raise SystemExit("Modern light style contains a forbidden marker: %s" % marker)
+
+health_response = client.get("/health", headers={"X-Trace-Id": "contract-trace-123"})
+health_json = health_response.get_json() or {}
+if health_response.status_code != 200:
+    raise SystemExit("/health must return 200 (liveness)")
+for key in ("status", "service", "time", "trace_id"):
+    if key not in health_json:
+        raise SystemExit("/health is missing JSON key: %s" % key)
+if health_json.get("status") != "healthy" or health_json.get("service") != "webapp":
+    raise SystemExit("/health payload is incorrect: %s" % health_json)
+if health_json.get("trace_id") != "contract-trace-123":
+    raise SystemExit("/health does not propagate X-Trace-Id")
+if health_response.headers.get("X-Trace-Id") != "contract-trace-123":
+    raise SystemExit("/health is missing the X-Trace-Id response header")
+
+auto_trace = client.get("/upload")
+auto_trace_id = auto_trace.headers.get("X-Trace-Id", "")
+if len(auto_trace_id) < 16:
+    raise SystemExit("Responses must receive a generated X-Trace-Id header")
+
+error_trace = client.get("/api/v1/inconnu", headers={"X-Trace-Id": "trace-error-42"})
+error_json = error_trace.get_json() or {}
+error_detail = error_json.get("error", {}).get("detail", {})
+if error_detail.get("trace_id") != "trace-error-42":
+    raise SystemExit("BNF4 error payload must include detail.trace_id: %s" % error_json)
+
+original_checks = observability.run_dependency_checks
+try:
+    observability.run_dependency_checks = lambda timeout=None: {
+        "elasticsearch": {"ok": True, "latency_ms": 1.0},
+        "mongodb": {"ok": True, "latency_ms": 1.0},
+        "redis": {"ok": True, "latency_ms": 1.0},
+    }
+    ready_ok = client.get("/health/ready", headers={"X-Trace-Id": "ready-trace-1"})
+    ready_payload = ready_ok.get_json() or {}
+    if ready_ok.status_code != 200 or ready_payload.get("status") != "healthy":
+        raise SystemExit("/health/ready must return 200 when dependencies are up")
+    if set(ready_payload.get("checks", {})) != {"elasticsearch", "mongodb", "redis"}:
+        raise SystemExit("/health/ready checks are incomplete: %s" % ready_payload)
+    if ready_payload.get("trace_id") != "ready-trace-1":
+        raise SystemExit("/health/ready must include trace_id")
+
+    observability.run_dependency_checks = lambda timeout=None: {
+        "elasticsearch": {"ok": True, "latency_ms": 1.0},
+        "mongodb": {"ok": True, "latency_ms": 1.0},
+        "redis": {"ok": False, "latency_ms": 1000.0, "error": "timeout"},
+    }
+    ready_degraded = client.get("/health/ready")
+    degraded_payload = ready_degraded.get_json() or {}
+    if ready_degraded.status_code != 503 or degraded_payload.get("status") != "degraded":
+        raise SystemExit("/health/ready must return 503 degraded when a dependency is down")
+finally:
+    observability.run_dependency_checks = original_checks
+    observability.apply_search_metrics(
+        {
+            "aggregations": {
+                "temperature": {
+                    "by_zone": {
+                        "buckets": [
+                            {
+                                "key": "Z1",
+                                "max_value": {"value": 31.5},
+                                "avg_value": {"value": 24.0},
+                            }
+                        ]
+                    }
+                },
+                "co2": {"by_zone": {"buckets": [{"key": "Z1", "max_value": {"value": 900.0}}]}},
+                "energy": {
+                    "by_zone": {
+                        "buckets": [
+                            {
+                                "key": "Z1",
+                                "breached": {"doc_count": 2},
+                                "kwh": {"max_value": {"value": 112.5}},
+                            }
+                        ]
+                    }
+                },
+                "critical_alerts": {"by_zone": {"buckets": [{"key": "Z1", "doc_count": 1}]}},
+            }
+        }
+    )
+
+metrics_response = client.get("/metrics")
+if metrics_response.status_code != 200:
+    raise SystemExit("/metrics must return 200")
+if "text/plain" not in metrics_response.content_type:
+    raise SystemExit("/metrics must return text/plain: %s" % metrics_response.content_type)
+metrics_body = metrics_response.get_data(as_text=True)
+for marker in (
+    "elk_http_requests_total",
+    "elk_http_request_duration_seconds_bucket",
+    "elk_app_info",
+    "elk_dependency_up",
+    "elk_temperature_max_celsius{zone=\"Z1\"} 31.5",
+    "elk_temperature_avg_celsius{zone=\"Z1\"} 24.0",
+    "elk_co2_max_ppm{zone=\"Z1\"} 900.0",
+    "elk_energy_overconsumption{zone=\"Z1\"} 2.0",
+    "elk_energy_max_kwh{zone=\"Z1\"} 112.5",
+    "elk_critical_alerts_window{zone=\"Z1\"} 1.0",
+):
+    if marker not in metrics_body:
+        raise SystemExit("/metrics is missing marker: %s" % marker)
+
+metrics_spec = app.spec["paths"]["/metrics"]["get"]["responses"]
+if "200" not in metrics_spec or "text/plain" not in metrics_spec["200"].get("content", {}):
+    raise SystemExit("/metrics response is not documented as text/plain")
+if "503" not in app.spec["paths"]["/health/ready"]["get"]["responses"]:
+    raise SystemExit("/health/ready is missing documented response 503")
+
+with open("app/static/js/app.js", encoding="utf-8") as handle:
+    frontend_js = handle.read()
+for marker in (
+    "initObservabilityPage",
+    "parsePrometheusText",
+    "observability-metrics-temperature",
+    "'/health/ready'",
+):
+    if marker not in frontend_js:
+        raise SystemExit("Frontend observability page marker is missing: %s" % marker)
 
 print("API_CONTRACT_OK paths=%d" % len(paths))

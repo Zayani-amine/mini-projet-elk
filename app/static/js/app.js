@@ -1921,12 +1921,153 @@
     }
   }
 
+  function parsePrometheusText(text) {
+    const samples = [];
+    String(text || '').split('\n').forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) return;
+      const match = line.match(/^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+([^\s]+)$/);
+      if (!match) return;
+      const labels = {};
+      (match[2] || '').split(',').forEach((pair) => {
+        const parts = pair.trim().match(/^([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"$/);
+        if (!parts) return;
+        labels[parts[1]] = parts[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      });
+      const value = Number(match[3]);
+      if (!Number.isFinite(value)) return;
+      samples.push({ name: match[1], labels: labels, value: value });
+    });
+    return samples;
+  }
+
+  function observabilityList(samples, metricName, suffix) {
+    return samples
+      .filter((sample) => sample.name === metricName)
+      .map((sample) => ({ zone: sample.labels.zone || '-', value: sample.value }))
+      .sort((left, right) => left.zone.localeCompare(right.zone))
+      .map((item) => {
+        const row = document.createElement('li');
+        row.className = 'd-flex justify-content-between border-bottom py-1';
+        const label = document.createElement('span');
+        label.textContent = 'Zone ' + item.zone;
+        const value = document.createElement('strong');
+        value.textContent = item.value.toFixed(2) + ' ' + suffix;
+        row.appendChild(label);
+        row.appendChild(value);
+        return row;
+      });
+  }
+
+  function renderObservabilityList(id, rows) {
+    const list = document.getElementById(id);
+    if (!list) return;
+    list.replaceChildren();
+    if (!rows.length) {
+      const empty = document.createElement('li');
+      empty.className = 'text-muted py-1';
+      empty.textContent = 'Aucune donnée sur la fenêtre.';
+      list.appendChild(empty);
+      return;
+    }
+    rows.forEach((row) => list.appendChild(row));
+  }
+
+  function initObservabilityPage() {
+    const root = document.getElementById('observability-page');
+    if (!root) return;
+    const refresh = document.getElementById('observability-refresh');
+
+    const renderHealth = (health) => {
+      const status = document.getElementById('observability-health-status');
+      if (status) {
+        status.textContent = health.status === 'healthy' ? 'Service sain' : 'Service dégradé';
+      }
+      setText('observability-health-trace', 'Trace : ' + (health.trace_id || '-'));
+      const raw = document.getElementById('observability-health-raw');
+      if (raw) raw.textContent = JSON.stringify(health, null, 2);
+      const checks = health.checks || {};
+      ['elasticsearch', 'mongodb', 'redis'].forEach((name) => {
+        const node = document.getElementById('observability-dep-' + name);
+        if (!node) return;
+        const check = checks[name];
+        if (!check) {
+          node.textContent = 'Inconnu';
+          node.className = 'fw-semibold text-muted';
+          return;
+        }
+        node.textContent = check.ok ? 'Disponible' : 'Indisponible';
+        node.className = check.ok ? 'fw-semibold text-success' : 'fw-semibold text-danger';
+        if (check.error) node.title = String(check.error);
+      });
+    };
+
+    const renderMetrics = (text) => {
+      const samples = parsePrometheusText(text);
+      renderObservabilityList(
+        'observability-metrics-temperature',
+        observabilityList(samples, 'elk_temperature_max_celsius', '°C')
+      );
+      renderObservabilityList(
+        'observability-metrics-co2',
+        observabilityList(samples, 'elk_co2_max_ppm', 'ppm')
+      );
+      renderObservabilityList(
+        'observability-metrics-energy',
+        observabilityList(samples, 'elk_energy_overconsumption', 'relevé(s)')
+      );
+      const requests = samples
+        .filter((sample) => sample.name === 'elk_http_requests_total')
+        .reduce((total, sample) => total + sample.value, 0);
+      const errors = samples
+        .filter((sample) => sample.name === 'elk_http_requests_total' && String(sample.labels.status || '').startsWith('5'))
+        .reduce((total, sample) => total + sample.value, 0);
+      const refreshSample = samples.find((sample) => sample.name === 'elk_metrics_last_refresh_timestamp_seconds');
+      const successSample = samples.find((sample) => sample.name === 'elk_metrics_refresh_success');
+      const summary = (name, value) => {
+        const node = document.querySelector('#observability-metrics-summary [data-summary="' + name + '"]');
+        if (node) node.textContent = value;
+      };
+      summary('requests', String(Math.round(requests)));
+      summary('errors', String(Math.round(errors)));
+      if (refreshSample) {
+        const age = Math.max(0, Math.round(Date.now() / 1000 - refreshSample.value));
+        summary('refresh', 'il y a ' + age + ' s');
+      } else {
+        summary('refresh', 'en attente');
+      }
+      summary('success', successSample ? (successSample.value >= 1 ? 'OK' : 'Échec') : 'en attente');
+    };
+
+    const load = async () => {
+      const errorBox = document.getElementById('observability-error');
+      try {
+        const healthResponse = await fetch('/health/ready', { cache: 'no-store' });
+        const health = await healthResponse.json();
+        renderHealth(health);
+        const metricsResponse = await fetch('/metrics', { cache: 'no-store' });
+        renderMetrics(await metricsResponse.text());
+        if (errorBox) errorBox.classList.add('d-none');
+      } catch (error) {
+        if (errorBox) {
+          setText('observability-error-message', ' ' + error.message);
+          errorBox.classList.remove('d-none');
+        }
+      }
+    };
+
+    if (refresh) refresh.addEventListener('click', load);
+    load();
+    window.setInterval(load, 30000);
+  }
+
   const start = () => {
     initDashboard();
     initAnalytics();
     initNavAlerts();
     initNotifications();
     initAlertsPage();
+    initObservabilityPage();
     initUpload();
     initUploadHistory();
     initSearch();

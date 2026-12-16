@@ -1,7 +1,7 @@
 import os
 
 from apiflask import APIFlask
-from flask import render_template, request
+from flask import Response, render_template, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.api.alerts import api_v1_alerts
@@ -17,6 +17,13 @@ from app.api.files import api_v1
 from app.api.search import api_v1_search
 from flask_sock import Sock
 from app.api.alerts_ws import register_alerts_ws
+from app.services.observability import (
+    METRICS_CONTENT_TYPE,
+    build_health_payload,
+    build_liveness_payload,
+    init_observability,
+    metrics_payload,
+)
 
 JSON_RESPONSE = {
     "description": "Réponse JSON",
@@ -159,7 +166,7 @@ SWAGGER_UI_ENHANCEMENTS = """
     const banner = document.createElement('div');
     banner.className = 'elk-docs-banner';
     banner.style.cssText = 'margin-bottom:14px;padding:10px 12px;border-left:4px solid #2e7d32;background:#e8f5e9;color:#1b5e20;font-weight:600;';
-    banner.textContent = 'ELK API v1.1.0 : recherche floue, dates calendrier, upload .csv/.json/.txt sans option « Tous les fichiers » sous Chrome/Edge.';
+    banner.textContent = 'ELK API v1.2.0 : observabilité (/health/ready, /metrics, Prometheus, Grafana), recherche floue, dates calendrier, upload .csv/.json/.txt sans option « Tous les fichiers » sous Chrome/Edge.';
     info.prepend(banner);
   };
 
@@ -179,7 +186,7 @@ def create_app():
     app = APIFlask(
         __name__,
         title="Smart Building IoT API",
-        version="1.1.0",
+        version="1.2.0",
     )
     app.config["DESCRIPTION"] = (
         "API d'upload, de suivi, de recherche et d'historique du projet ELK."
@@ -224,6 +231,9 @@ def create_app():
             "public_base_url": os.environ.get("PUBLIC_BASE_URL", "http://localhost:5000").rstrip("/"),
             "kibana_url": kibana_url,
             "kibana_dashboard_url": kibana_url + "/app/dashboards#/view/" + dashboard_id,
+            "prometheus_url": os.environ.get("PROMETHEUS_PUBLIC_URL", "http://localhost:9090").rstrip("/"),
+            "grafana_url": os.environ.get("GRAFANA_PUBLIC_URL", "http://localhost:3000").rstrip("/"),
+            "alertmanager_url": os.environ.get("ALERTMANAGER_PUBLIC_URL", "http://localhost:9093").rstrip("/"),
             "asset_version": app.config["ASSET_VERSION"],
         }
 
@@ -234,6 +244,7 @@ def create_app():
     app.register_blueprint(api_v1_search)
     app.register_blueprint(api_v1_dashboard)
     app.register_blueprint(api_v1_alerts)
+    init_observability(app)
 
     @app.after_request
     def disable_docs_cache(response):
@@ -314,14 +325,44 @@ def create_app():
     def alerts_page():
         return render_template("alerts.html")
 
+    @app.get("/observability")
+    @app.doc(summary="Page d'observabilité (santé et métriques)", tags=["Interface web"])
+    def observability_page():
+        return render_template("observability.html")
+
     @app.get("/health")
     @app.doc(
-        summary="État de santé du service",
+        summary="État de santé du service (liveness)",
         tags=["Système"],
         responses={200: JSON_RESPONSE},
     )
     def health():
-        return {"status": "healthy", "service": "webapp"}
+        return build_liveness_payload()
+
+    @app.get("/health/ready")
+    @app.doc(
+        summary="État de santé détaillé des dépendances (readiness)",
+        tags=["Système"],
+        responses={200: JSON_RESPONSE, 503: JSON_RESPONSE},
+    )
+    def health_ready():
+        payload = build_health_payload()
+        status = 200 if payload["status"] == "healthy" else 503
+        return payload, status
+
+    @app.get("/metrics")
+    @app.doc(
+        summary="Métriques Prometheus (texte)",
+        tags=["Système"],
+        responses={
+            200: {
+                "description": "Métriques au format texte Prometheus",
+                "content": {"text/plain": {"schema": {"type": "string"}}},
+            }
+        },
+    )
+    def metrics():
+        return Response(metrics_payload(), mimetype=METRICS_CONTENT_TYPE)
 
     return app
 
